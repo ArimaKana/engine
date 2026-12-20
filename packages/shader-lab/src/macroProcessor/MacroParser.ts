@@ -205,185 +205,222 @@ export class MacroParser {
     }
   }
 
-  private static _parseConstantExpression(scanner: MacroParserLexer): MacroParserConstant {
+  private static _parseConstantExpression(scanner: MacroParserLexer): number {
     scanner.skipSpace(true);
     return this._parseLogicalOrExpression(scanner);
   }
 
-  private static _parseLogicalOrExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseLogicalAndExpression(scanner);
-    const operator = scanner.peek(2);
-    if (operator && operator === "||") {
-      scanner.advance(2);
-      scanner.skipSpace(false);
-      const operand2 = this._parseLogicalOrExpression(scanner);
-      return operand1 || operand2;
-    }
-    return operand1;
-  }
-
-  private static _parseLogicalAndExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseEqualityExpression(scanner);
-    const operator = scanner.peek(2);
-    if (operator && operator === "&&") {
+  private static _parseLogicalOrExpression(scanner: MacroParserLexer): number {
+    let result = this._parseLogicalAndExpression(scanner);
+    scanner.skipSpace(false);
+    while (scanner.peek(2) === "||") {
       scanner.advance(2);
       scanner.skipSpace(false);
       const operand2 = this._parseLogicalAndExpression(scanner);
-      return operand1 && operand2;
+      result = result || operand2 ? 1 : 0;
+      scanner.skipSpace(false);
     }
-    return operand1;
+    return result;
   }
 
-  private static _parseEqualityExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseRelationalExpression(scanner);
-    const operator = scanner.peek(2);
-    if (operator && ["==", "!="].includes(operator)) {
+  private static _parseLogicalAndExpression(scanner: MacroParserLexer): number {
+    let result = this._parseEqualityExpression(scanner);
+    scanner.skipSpace(false);
+    while (scanner.peek(2) === "&&") {
       scanner.advance(2);
       scanner.skipSpace(false);
       const operand2 = this._parseEqualityExpression(scanner);
-      switch (operator) {
-        case "==":
-          return operand1 === operand2;
-        case "!=":
-          return operand1 !== operand2;
-      }
+      result = result && operand2 ? 1 : 0;
+      scanner.skipSpace(false);
     }
-    return operand1;
+    return result;
   }
 
-  private static _parseRelationalExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseShiftExpression(scanner) as number;
+  private static _parseEqualityExpression(scanner: MacroParserLexer): number {
+    let result = this._parseRelationalExpression(scanner);
+    scanner.skipSpace(false);
     let operator = scanner.peek(2);
-    if (operator[1] !== "=") operator = operator[0];
-    if (operator && [">", "<", ">=", "<="].includes(operator)) {
+    while (operator === "==" || operator === "!=") {
+      scanner.advance(2);
+      scanner.skipSpace(false);
+      const operand2 = this._parseRelationalExpression(scanner);
+      result = (operator === "==" ? result === operand2 : result !== operand2) ? 1 : 0;
+      scanner.skipSpace(false);
+      operator = scanner.peek(2);
+    }
+    return result;
+  }
+
+  private static _parseRelationalExpression(scanner: MacroParserLexer): number {
+    let result = this._parseShiftExpression(scanner);
+    scanner.skipSpace(false);
+    while (true) {
+      const peek2 = scanner.peek(2);
+      let operator: string;
+      if (peek2 === ">=" || peek2 === "<=") {
+        operator = peek2;
+      } else if (peek2[0] === ">" && peek2 !== ">>") {
+        operator = ">";
+      } else if (peek2[0] === "<" && peek2 !== "<<") {
+        operator = "<";
+      } else {
+        break;
+      }
+
       const opPos = scanner.getShaderPosition(0);
       scanner.advance(operator.length);
       scanner.skipSpace(false);
-      const operand2 = this._parseRelationalExpression(scanner) as number;
-      if (typeof operand1 !== typeof operand2 && typeof operand1 !== "number") {
+      const operand2 = this._parseShiftExpression(scanner);
+      if (typeof result !== "number" || typeof operand2 !== "number") {
         this._reportError(opPos, "invalid operator in relation expression.", scanner.source, scanner.file);
-        return;
+        return 0;
       }
       switch (operator) {
         case ">":
-          return operand1 > operand2;
+          result = result > operand2 ? 1 : 0;
+          break;
         case "<":
-          return operand1 < operand2;
+          result = result < operand2 ? 1 : 0;
+          break;
         case ">=":
-          return operand1 >= operand2;
+          result = result >= operand2 ? 1 : 0;
+          break;
         case "<=":
-          return operand1 <= operand2;
+          result = result <= operand2 ? 1 : 0;
+          break;
       }
+      scanner.skipSpace(false);
     }
-    return operand1;
+    return result;
   }
 
-  private static _parseShiftExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseAdditiveExpression(scanner) as number;
-    const operator = scanner.peek(2);
-    if (operator && [">>", "<<"].includes(operator)) {
+  private static _parseShiftExpression(scanner: MacroParserLexer): number {
+    let result = this._parseAdditiveExpression(scanner);
+    scanner.skipSpace(false);
+    let operator = scanner.peek(2);
+    while (operator === ">>" || operator === "<<") {
       const opPos = scanner.getShaderPosition(0);
       scanner.advance(2);
       scanner.skipSpace(false);
-      const operand2 = this._parseShiftExpression(scanner) as number;
-      if (typeof operand1 !== typeof operand2 && typeof operand1 !== "number") {
+      const operand2 = this._parseAdditiveExpression(scanner);
+      if (typeof result !== "number" || typeof operand2 !== "number") {
         this._reportError(opPos, "invalid operator in shift expression.", scanner.source, scanner.file);
-        return;
+        return 0;
       }
-      switch (operator) {
-        case ">>":
-          return operand1 >> operand2;
-        case "<<":
-          return operand1 << operand2;
-      }
+      result = operator === ">>" ? result >> operand2 : result << operand2;
+      scanner.skipSpace(false);
+      operator = scanner.peek(2);
     }
 
-    return operand1;
+    return result;
   }
 
-  private static _parseAdditiveExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseMulticativeExpression(scanner) as number;
-    if ([">", "<"].includes(scanner.getCurChar())) {
+  private static _parseAdditiveExpression(scanner: MacroParserLexer): number {
+    let result = this._parseMulticativeExpression(scanner);
+    scanner.skipSpace(false);
+    let operator = scanner.getCurChar();
+    while (operator === "+" || operator === "-") {
       const opPos = scanner.getShaderPosition(0);
       scanner.advance(1);
-
-      const operator = scanner.getCurChar();
       scanner.skipSpace(false);
-      const operand2 = this._parseAdditiveExpression(scanner) as number;
-      if (typeof operand1 !== typeof operand2 && typeof operand1 !== "number") {
+      const operand2 = this._parseMulticativeExpression(scanner);
+      if (typeof result !== "number" || typeof operand2 !== "number") {
         this._reportError(opPos, "invalid operator.", scanner.source, scanner.file);
-        return false;
+        return 0;
       }
-      switch (operator) {
-        case "+":
-          return operand1 + operand2;
-        case "-":
-          return operand1 - operand2;
-      }
+      result = operator === "+" ? result + operand2 : result - operand2;
+      scanner.skipSpace(false);
+      operator = scanner.getCurChar();
     }
-    return operand1;
+    return result;
   }
 
-  private static _parseMulticativeExpression(scanner: MacroParserLexer): MacroParserConstant {
-    const operand1 = this._parseUnaryExpression(scanner) as number;
+  private static _parseMulticativeExpression(scanner: MacroParserLexer): number {
+    let result = this._parseUnaryExpression(scanner);
     scanner.skipSpace(false);
-    if (["*", "/", "%"].includes(scanner.getCurChar())) {
+    let operator = scanner.getCurChar();
+    while (operator === "*" || operator === "/" || operator === "%") {
+      if (operator === "/") {
+        const next2 = scanner.peek(2);
+        if (next2 === "//" || next2 === "/*") {
+          break;
+        }
+      }
       const opPos = scanner.getShaderPosition(0);
-      const operator = scanner.getCurChar();
+      scanner.advance(1);
       scanner.skipSpace(false);
-      const operand2 = this._parseMulticativeExpression(scanner) as number;
-      if (typeof operand1 !== typeof operand2 && typeof operand1 !== "number") {
+      const operand2 = this._parseUnaryExpression(scanner);
+      if (typeof result !== "number" || typeof operand2 !== "number") {
         this._reportError(opPos, "invalid operator.", scanner.source, scanner.file);
-        return;
+        return 0;
       }
       switch (operator) {
         case "*":
-          return operand1 * operand2;
+          result = result * operand2;
+          break;
         case "/":
-          return operand1 / operand2;
+          if (operand2 === 0) {
+            this._reportError(opPos, "division by zero in preprocessor expression.", scanner.source, scanner.file);
+            return 0;
+          }
+          result = Math.trunc(result / operand2);
+          break;
         case "%":
-          return operand1 % operand2;
+          if (operand2 === 0) {
+            this._reportError(opPos, "modulo by zero in preprocessor expression.", scanner.source, scanner.file);
+            return 0;
+          }
+          result = result % operand2;
+          break;
       }
+      scanner.skipSpace(false);
+      operator = scanner.getCurChar();
     }
-    return operand1;
+    return result;
   }
 
-  private static _parseUnaryExpression(scanner: MacroParserLexer) {
+  private static _parseUnaryExpression(scanner: MacroParserLexer): number {
     const operator = scanner.getCurChar();
-    if (["+", "-", "!"].includes(operator)) {
+    if (operator === "+" || operator === "-" || operator === "!") {
       const opPos = scanner.getShaderPosition(0);
       scanner.advance(1);
       scanner.skipSpace(false);
-      const parenExpr = this._parseParenthesisExpression(scanner);
-      if ((operator === "!" && typeof parenExpr !== "boolean") || (operator !== "!" && typeof parenExpr !== "number")) {
+      const operand = this._parseUnaryExpression(scanner);
+      if (typeof operand !== "number") {
         this._reportError(opPos, "invalid operator.", scanner.source, scanner.file);
+        return 0;
       }
 
       switch (operator) {
         case "+":
-          return parenExpr;
+          return +operand;
         case "-":
-          return -parenExpr;
+          return -operand;
         case "!":
-          return !parenExpr;
+          return operand ? 0 : 1;
       }
     }
     return this._parseParenthesisExpression(scanner);
   }
 
-  private static _parseParenthesisExpression(scanner: MacroParserLexer): MacroParserConstant {
+  private static _parseParenthesisExpression(scanner: MacroParserLexer): number {
     if (scanner.getCurChar() === "(") {
+      const openPos = scanner.getShaderPosition(0);
       scanner.advance(1);
       scanner.skipSpace(false);
       const ret = this._parseConstantExpression(scanner);
-      scanner.scanToChar(")");
-      scanner.advance(1);
+      scanner.skipSpace(true);
+      if (scanner.getCurChar() === ")") {
+        scanner.advance(1);
+      } else {
+        this._reportError(openPos, "unclosed parenthesis in preprocessor expression.", scanner.source, scanner.file);
+      }
       return ret;
     }
     return this._parseConstant(scanner);
   }
 
-  private static _parseConstant(scanner: MacroParserLexer): MacroParserConstant {
+  private static _parseConstant(scanner: MacroParserLexer): number {
     if (BaseLexer.isAlpha(scanner.getCurCharCode())) {
       const id = scanner.scanWord();
       if (id.type === MacroParserKeyword.defined) {
@@ -391,26 +428,34 @@ export class MacroParser {
         const macro = scanner.scanWord();
         if (withParen) {
           scanner.scanToChar(")");
-          scanner.advance(1);
+          if (scanner.getCurChar() === ")") {
+            scanner.advance(1);
+          }
         }
-        return !!this._definedMacros.get(macro.lexeme);
+        return this._definedMacros.get(macro.lexeme) ? 1 : 0;
       } else {
         const macro = this._definedMacros.get(id.lexeme);
 
         if (!macro) {
-          return false;
+          return 0;
         }
 
         if (!macro.body) {
-          return true;
+          return 1;
         }
 
         if (macro.isFunction) {
           this._reportError(id.location, "invalid function macro usage", scanner.source, scanner.file);
+          return 0;
         }
-        const value = Number(macro.body.lexeme);
+        const bodyText = macro.body.lexeme.trim();
+        if (bodyText === "") {
+          return 1;
+        }
+        const value = Number(bodyText);
         if (!Number.isInteger(value)) {
           this._reportError(id.location, `invalid const macro: ${id.lexeme}`, scanner.source, scanner.file);
+          return 0;
         }
         return value;
       }
@@ -424,6 +469,7 @@ export class MacroParser {
         scanner.source,
         scanner.file
       );
+      return 0;
     }
   }
 

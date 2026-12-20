@@ -4,6 +4,7 @@ import {
   CompareFunction,
   CullMode,
   RenderStateElementKey,
+  ShaderMacro,
   StencilOperation
 } from "@galacean/engine-core";
 import { PBRSource, registerIncludes } from "@galacean/engine-shader";
@@ -198,5 +199,70 @@ describe("ShaderLab", async () => {
   it("mrt-struct", async () => {
     const shaderSource = await readFile("./shaders/mrt-struct.shader");
     glslValidate(engine, shaderSource, shaderLabRelease);
+  });
+
+  it("evaluates #if/#elif preprocessor expressions accurately", () => {
+    const source = `
+#define FLAG
+#define QUALITY 5
+
+#if UNDEFINED_FOG_MODE != 0
+BAD_UNDEF_NEQ
+#endif
+#if UNDEFINED_FOG_MODE == 0
+OK_UNDEF_EQ
+#endif
+#if !UNDEFINED_FOG_MODE
+OK_UNDEF_NOT
+#endif
+#if (QUALITY > 3) && (QUALITY >= 5) && (QUALITY <= 5) && (QUALITY < 6)
+OK_RELATIONAL
+#endif
+#if QUALITY > 5
+BAD_RELATIONAL
+#endif
+#if 10 - 3 - 2 == 5 && 20 / 4 / 2 == 2
+OK_LEFT_ASSOC
+#endif
+#if 5 / 2 == 2 && 7 % 4 == 3 && 1 + 2 * 3 == 7 && (1 + 2) * 3 == 9
+OK_ARITHMETIC
+#endif
+#if (1 << 2 + 1) == 8 && (16 >> 1 >> 1) == 4
+OK_SHIFT
+#endif
+#if !0 && !!5 && -3 + 5 == 2 && -(-4) == 4
+OK_UNARY
+#endif
+#if defined(FLAG) && FLAG == 1 && !defined(MISSING_MACRO)
+OK_DEFINED
+#endif
+#if QUALITY == 1
+BAD_ELIF_1
+#elif QUALITY == 2 + 3 // trailing comment
+OK_ELIF_2
+#else
+BAD_ELSE
+#endif
+`;
+    const macros = [ShaderMacro.getByName("PRESET_VAL", "4")];
+
+    for (const lab of [shaderLabRelease, shaderLabVerbose]) {
+      const output = lab._parseMacros(source, macros);
+      expect(output).not.to.be.null;
+      expect(output).to.include("OK_UNDEF_EQ");
+      expect(output).to.include("OK_UNDEF_NOT");
+      expect(output).to.include("OK_RELATIONAL");
+      expect(output).to.include("OK_LEFT_ASSOC");
+      expect(output).to.include("OK_ARITHMETIC");
+      expect(output).to.include("OK_SHIFT");
+      expect(output).to.include("OK_UNARY");
+      expect(output).to.include("OK_DEFINED");
+      expect(output).to.include("OK_ELIF_2");
+
+      expect(output).not.to.include("BAD_UNDEF_NEQ");
+      expect(output).not.to.include("BAD_RELATIONAL");
+      expect(output).not.to.include("BAD_ELIF_1");
+      expect(output).not.to.include("BAD_ELSE");
+    }
   });
 });
