@@ -5,9 +5,10 @@ import { Scene } from "../Scene";
 import { Logger } from "../base/Logger";
 import { Material } from "../material";
 import { Collider } from "../physics";
-import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
+import { RenderTarget, Texture2D, TextureFilterMode, TextureWrapMode } from "../texture";
 import { PostProcess } from "./PostProcess";
 import { PostProcessEffect } from "./PostProcessEffect";
+import { PostProcessPass } from "./PostProcessPass";
 
 /**
  * A global manager of the PostProcess.
@@ -24,6 +25,7 @@ export class PostProcessManager {
   _postProcessPassNeedSorting = false;
 
   private _activePostProcesses: PostProcess[] = [];
+  private _validPasses: PostProcessPass[] = [];
   private _swapRenderTarget: RenderTarget;
   private _srcRenderTarget: RenderTarget;
   private _destRenderTarget: RenderTarget;
@@ -178,15 +180,47 @@ export class PostProcessManager {
     srcRenderTarget._blitRenderTarget();
 
     const activePasses = engine._getActivePostProcessPasses();
-    this._remainActivePassCount = activePasses.length;
-    this._initSwapRenderTarget(camera);
-
+    const validPasses = this._validPasses;
+    validPasses.length = 0;
     for (let i = 0, n = activePasses.length; i < n; i++) {
       const pass = activePasses[i];
+      if (pass.isValid(this)) {
+        validPasses.push(pass);
+      }
+    }
+
+    const validPassCount = validPasses.length;
+    this._remainActivePassCount = validPassCount;
+    if (validPassCount === 0) {
+      this._releaseSwapRenderTarget();
+      return;
+    }
+
+    this._initSwapRenderTarget(camera);
+
+    for (let i = 0; i < validPassCount; i++) {
+      const pass = validPasses[i];
       pass.onRender(camera, this._getCurrentSourceTexture(), this._currentDestRenderTarget);
       this._remainActivePassCount--;
       this._swapRT();
     }
+    validPasses.length = 0;
+  }
+
+  /**
+   * @internal
+   */
+  _destroy(): void {
+    this._releaseSwapRenderTarget();
+    this._releaseOutputRenderTarget();
+    this._activePostProcesses.length = 0;
+    this._validPasses.length = 0;
+    this._blendEffectMap.clear();
+    this._defaultEffectMap.clear();
+    this._srcRenderTarget = null;
+    this._destRenderTarget = null;
+    this._currentSourceRenderTarget = null;
+    this._currentDestRenderTarget = null;
   }
 
   /**
@@ -269,7 +303,7 @@ export class PostProcessManager {
         viewport.width,
         viewport.height,
         camera._getInternalColorTextureFormat(),
-        TextureFormat.Depth24Stencil8,
+        null,
         false,
         false,
         !camera.enableHDR,
@@ -281,6 +315,7 @@ export class PostProcessManager {
       this._swapRenderTarget = swapRenderTarget;
       this._currentDestRenderTarget = this._swapRenderTarget;
     } else {
+      this._releaseSwapRenderTarget();
       this._currentDestRenderTarget = this._destRenderTarget;
     }
 
@@ -290,6 +325,10 @@ export class PostProcessManager {
   private _swapRT(): void {
     const currentSourceRenderTarget = this._currentSourceRenderTarget;
     const currentDestRenderTarget = this._currentDestRenderTarget;
+
+    if (this._remainActivePassCount > 0 && currentDestRenderTarget && currentDestRenderTarget.antiAliasing > 1) {
+      currentDestRenderTarget._blitRenderTarget();
+    }
 
     this._currentSourceRenderTarget = currentDestRenderTarget;
 

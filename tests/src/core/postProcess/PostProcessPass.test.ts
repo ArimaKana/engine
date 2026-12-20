@@ -9,7 +9,7 @@ import {
   Texture2D
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 class CustomPass extends PostProcessPass {
   onRender(camera: Camera, srcTexture: Texture2D, destTarget: RenderTarget): void {}
@@ -116,5 +116,88 @@ describe("PostProcessPass", () => {
     customPass.destroy();
     // @ts-ignore
     expect(engine._getActivePostProcessPasses()[0] === uberPass).to.be.true;
+  });
+
+  it("skips invalid passes, resolves MSAA on >=3 passes, avoids swap depth RBO, and destroys RTs on scene destroy", () => {
+    const tempScene = new Scene(engine);
+    engine.sceneManager.addScene(tempScene);
+    const root = tempScene.createRootEntity("pp_root");
+    const cam = root.createChild("cam").addComponent(Camera);
+    cam.enablePostProcess = true;
+    cam.msaaSamples = 4;
+
+    let invalidPassCalled = 0;
+    let validPassCalls = 0;
+
+    class InvalidPass extends PostProcessPass {
+      override isValid(): boolean {
+        return false;
+      }
+      onRender(): void {
+        invalidPassCalled++;
+      }
+    }
+
+    class ValidPass extends PostProcessPass {
+      override isValid(): boolean {
+        return true;
+      }
+      onRender(): void {
+        validPassCalls++;
+      }
+    }
+
+    const invalidPass = new InvalidPass(engine);
+    const pass1 = new ValidPass(engine);
+    const pass2 = new ValidPass(engine);
+    const pass3 = new ValidPass(engine);
+    engine.addPostProcessPass(invalidPass);
+    engine.addPostProcessPass(pass1);
+    engine.addPostProcessPass(pass2);
+    engine.addPostProcessPass(pass3);
+
+    // Trigger one frame to create internal MSAA RT, then spy on _blitRenderTarget
+    cam.render();
+    expect(invalidPassCalled).to.eq(0);
+    expect(validPassCalls).to.eq(3);
+
+    // @ts-ignore
+    const ppManager = tempScene.postProcessManager;
+    // @ts-ignore
+    const swapRT: RenderTarget = ppManager._swapRenderTarget;
+    // @ts-ignore
+    const outputRT: RenderTarget = ppManager._outputRenderTarget;
+    expect(swapRT).not.to.be.null;
+    // @ts-ignore
+    expect(swapRT._depthFormat).to.eq(null);
+    expect(outputRT).not.to.be.null;
+
+    // @ts-ignore
+    const internalRT: RenderTarget = cam._renderPipeline._internalColorTarget;
+    const blitSpy = vi.spyOn(internalRT, "_blitRenderTarget");
+    cam.render();
+    // With MSAA and 3 valid passes: initial resolve + resolve after pass 1 writes back into MSAA internalRT
+    expect(blitSpy).toHaveBeenCalledTimes(2);
+
+    // Dropping back to 1 valid pass releases swapRT
+    pass2.isActive = false;
+    pass3.isActive = false;
+    cam.render();
+    expect(swapRT.destroyed).to.eq(true);
+
+    // Re-enable 2 passes so swapRT is recreated, then destroy scene and verify cleanup
+    pass2.isActive = true;
+    cam.render();
+    // @ts-ignore
+    const swapRT2: RenderTarget = ppManager._swapRenderTarget;
+    expect(swapRT2.destroyed).to.eq(false);
+    tempScene.destroy();
+    expect(swapRT2.destroyed).to.eq(true);
+    expect(outputRT.destroyed).to.eq(true);
+
+    invalidPass.destroy();
+    pass1.destroy();
+    pass2.destroy();
+    pass3.destroy();
   });
 });
