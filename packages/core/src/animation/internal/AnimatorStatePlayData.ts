@@ -36,6 +36,16 @@ export class AnimatorStatePlayData {
       this.isForward = deltaTime > 0;
       if (this.isForward !== lastIsForward) {
         this._changedOrientation = true;
+        const eventCount = this.stateData.eventHandlers.length;
+        if (this.isForward) {
+          if (this.currentEventIndex < 0) {
+            this.currentEventIndex = 0;
+          }
+        } else {
+          if (this.currentEventIndex >= eventCount) {
+            this.currentEventIndex = eventCount - 1;
+          }
+        }
         this.isForward || this._correctTime();
       }
     }

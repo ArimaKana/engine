@@ -1071,4 +1071,109 @@ describe("Animator test", function () {
     entity.destroy();
     controller.destroy();
   });
+
+  it("WrapMode.Once does not re-fire events on completion or double-fire boundary events", () => {
+    const fired: string[] = [];
+    const entity = new Entity(engine);
+    entity.addComponent(
+      class extends Script {
+        onEvent(param: string): void {
+          fired.push(param);
+        }
+      }
+    );
+    const anim = entity.addComponent(Animator);
+    const controller = new AnimatorController(engine);
+    const layer = new AnimatorControllerLayer("base");
+    controller.addLayer(layer);
+    const state = layer.stateMachine.addState("once");
+    state.wrapMode = WrapMode.Once;
+
+    const clip = new AnimationClip("onceClip");
+    const curve = new AnimationFloatCurve();
+    const k0 = new Keyframe<number>();
+    k0.time = 0;
+    k0.value = 0;
+    const k1 = new Keyframe<number>();
+    k1.time = 1;
+    k1.value = 1;
+    curve.addKey(k0);
+    curve.addKey(k1);
+    clip.addCurveBinding("", Transform, "position.x", curve);
+
+    const eStart = new AnimationEvent();
+    eStart.time = 0;
+    eStart.functionName = "onEvent";
+    eStart.parameter = "start";
+    const eMid = new AnimationEvent();
+    eMid.time = 0.5;
+    eMid.functionName = "onEvent";
+    eMid.parameter = "mid";
+    const eEnd = new AnimationEvent();
+    eEnd.time = 1.0;
+    eEnd.functionName = "onEvent";
+    eEnd.parameter = "end";
+    clip.addEvent(eStart);
+    clip.addEvent(eMid);
+    clip.addEvent(eEnd);
+    state.clip = clip;
+
+    anim.animatorController = controller;
+    anim.play("once");
+
+    // Step through and past completion
+    // @ts-ignore
+    engine.time._frameCount++;
+    anim.update(0.3);
+    // @ts-ignore
+    engine.time._frameCount++;
+    anim.update(0.4);
+    // @ts-ignore
+    engine.time._frameCount++;
+    anim.update(0.5);
+    // @ts-ignore
+    engine.time._frameCount++;
+    anim.update(0.5);
+
+    expect(fired).to.deep.eq(["start", "mid", "end"]);
+
+    // Also verify single-event clip at t=0 does not double-fire
+    const singleFired: string[] = [];
+    const entity2 = new Entity(engine);
+    entity2.addComponent(
+      class extends Script {
+        onSingle(param: string): void {
+          singleFired.push(param);
+        }
+      }
+    );
+    const anim2 = entity2.addComponent(Animator);
+    const controller2 = new AnimatorController(engine);
+    const layer2 = new AnimatorControllerLayer("base");
+    controller2.addLayer(layer2);
+    const state2 = layer2.stateMachine.addState("single");
+    state2.wrapMode = WrapMode.Once;
+    const clip2 = new AnimationClip("singleClip");
+    clip2.addCurveBinding("", Transform, "position.x", curve);
+    const eOnly = new AnimationEvent();
+    eOnly.time = 0;
+    eOnly.functionName = "onSingle";
+    eOnly.parameter = "only";
+    clip2.addEvent(eOnly);
+    state2.clip = clip2;
+    anim2.animatorController = controller2;
+    anim2.play("single");
+    // @ts-ignore
+    engine.time._frameCount++;
+    anim2.update(0.2);
+    // @ts-ignore
+    engine.time._frameCount++;
+    anim2.update(1.0);
+    expect(singleFired).to.deep.eq(["only"]);
+
+    entity.destroy();
+    entity2.destroy();
+    controller.destroy();
+    controller2.destroy();
+  });
 });

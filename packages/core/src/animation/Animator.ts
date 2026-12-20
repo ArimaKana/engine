@@ -19,6 +19,7 @@ import { AnimatorCullingMode } from "./enums/AnimatorCullingMode";
 import { AnimatorLayerBlendingMode } from "./enums/AnimatorLayerBlendingMode";
 import { AnimatorStatePlayState } from "./enums/AnimatorStatePlayState";
 import { LayerState } from "./enums/LayerState";
+import { WrapMode } from "./enums/WrapMode";
 import { AnimationCurveLayerOwner } from "./internal/AnimationCurveLayerOwner";
 import { AnimationEventHandler } from "./internal/AnimationEventHandler";
 import { AnimatorLayerData } from "./internal/AnimatorLayerData";
@@ -1126,7 +1127,7 @@ export class Animator extends Component {
           endTime,
           aniUpdate
         );
-        if (!targetTransition) {
+        if (!targetTransition && state.wrapMode === WrapMode.Loop) {
           transitionCollection.needResetCurrentCheckIndex = true;
           targetTransition = this._checkSubTransition(
             layerData,
@@ -1158,7 +1159,7 @@ export class Animator extends Component {
           startTime,
           aniUpdate
         );
-        if (!targetTransition) {
+        if (!targetTransition && state.wrapMode === WrapMode.Loop) {
           transitionCollection.needResetCurrentCheckIndex = true;
           targetTransition = this._checkBackwardsSubTransition(
             layerData,
@@ -1456,16 +1457,20 @@ export class Animator extends Component {
     if (isForward) {
       if (lastClipTime + deltaTime >= endTime) {
         this._fireSubAnimationEvents(playData, eventHandlers, lastClipTime, endTime);
-        playData.currentEventIndex = 0;
-        this._fireSubAnimationEvents(playData, eventHandlers, startTime, clipTime);
+        if (state.wrapMode === WrapMode.Loop) {
+          playData.currentEventIndex = 0;
+          this._fireSubAnimationEvents(playData, eventHandlers, startTime, clipTime);
+        }
       } else {
         this._fireSubAnimationEvents(playData, eventHandlers, lastClipTime, clipTime);
       }
     } else {
       if (lastClipTime + deltaTime <= startTime) {
         this._fireBackwardSubAnimationEvents(playData, eventHandlers, lastClipTime, startTime);
-        playData.currentEventIndex = eventHandlers.length - 1;
-        this._fireBackwardSubAnimationEvents(playData, eventHandlers, endTime, clipTime);
+        if (state.wrapMode === WrapMode.Loop) {
+          playData.currentEventIndex = eventHandlers.length - 1;
+          this._fireBackwardSubAnimationEvents(playData, eventHandlers, endTime, clipTime);
+        }
       } else {
         this._fireBackwardSubAnimationEvents(playData, eventHandlers, lastClipTime, clipTime);
       }
@@ -1492,7 +1497,7 @@ export class Animator extends Component {
         for (let j = handlers.length - 1; j >= 0; j--) {
           handlers[j](parameter);
         }
-        playState.currentEventIndex = Math.min(eventIndex + 1, n - 1);
+        playState.currentEventIndex = eventIndex + 1;
       }
     }
   }
@@ -1517,7 +1522,7 @@ export class Animator extends Component {
         for (let j = handlers.length - 1; j >= 0; j--) {
           handlers[j](parameter);
         }
-        playState.currentEventIndex = Math.max(eventIndex - 1, 0);
+        playState.currentEventIndex = eventIndex - 1;
       }
     }
   }
