@@ -39,9 +39,11 @@ void main(){
     // We have convert the color to sRGB space in sRGB pass
     // So we need to convert it back to linear space when output to render target.
     #ifndef ENGINE_OUTPUT_SRGB_CORRECT
-        color.rgb /= color.a;
-        color = sRGBToLinear(color);
-        color.rgb *= color.a;
+        if (color.a > EPSILON) {
+            color.rgb = sRGBToLinear(vec4(color.rgb / color.a, 1.0)).rgb * color.a;
+        } else {
+            color.rgb = sRGBToLinear(vec4(color.rgb, 1.0)).rgb;
+        }
     #endif
 
     gl_FragColor = color;

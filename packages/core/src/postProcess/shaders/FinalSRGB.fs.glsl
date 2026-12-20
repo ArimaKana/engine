@@ -11,7 +11,10 @@ void main(){
 
     // So we assume non-transparent SRGB conversion. Then use the Alpha value and the background canvas to do SRGB blending 
     // Although it is non-linear blending, it is more scientific
-    color.rgb = color.rgb / color.a;
-    color = linearToSRGB(color);
-    gl_FragColor = vec4(color.rgb * color.a, color.a);
+    if (color.a > EPSILON) {
+        color.rgb = linearToSRGB(vec4(color.rgb / color.a, 1.0)).rgb * color.a;
+    } else {
+        color.rgb = linearToSRGB(vec4(color.rgb, 1.0)).rgb;
+    }
+    gl_FragColor = color;
 }

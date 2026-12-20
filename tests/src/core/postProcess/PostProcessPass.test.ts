@@ -1,4 +1,5 @@
 import {
+  AntiAliasing,
   Camera,
   Engine,
   PostProcessPass,
@@ -6,7 +7,8 @@ import {
   PostProcessUberPass,
   RenderTarget,
   Scene,
-  Texture2D
+  Texture2D,
+  TextureFormat
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -199,5 +201,55 @@ describe("PostProcessPass", () => {
     pass1.destroy();
     pass2.destroy();
     pass3.destroy();
+  });
+
+  it("FinalSRGB and FinalAntiAliasing do not produce NaN on zero-alpha transparent outputs", () => {
+    const tempScene = new Scene(engine);
+    tempScene.background.solidColor.set(0, 0, 0, 0);
+    engine.sceneManager.addScene(tempScene);
+    const root = tempScene.createRootEntity("nan_root");
+    const cam = root.createChild("cam").addComponent(Camera);
+    cam.antiAliasing = AntiAliasing.FXAA;
+
+    // 1. Render transparent background to an offscreen R8G8B8A8 RenderTarget with FXAA (exercises both FinalSRGB & FinalAntiAliasing)
+    const colorTex = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8, false, false);
+    const rt = new RenderTarget(engine, 16, 16, colorTex, null, 1);
+    cam.renderTarget = rt;
+    cam.render();
+
+    const pixels = new Uint8Array(16 * 16 * 4);
+    colorTex.getPixelBuffer(0, 0, 16, 16, 0, pixels);
+    for (let i = 0; i < pixels.length; i++) {
+      expect(pixels[i]).to.eq(0);
+    }
+
+    // 2. Render to a float RenderTarget (if supported) to verify no IEEE NaN survives FinalSRGB + FinalAntiAliasing
+    // @ts-ignore
+    const gl = engine._hardwareRenderer.gl as WebGL2RenderingContext;
+    if (engine._hardwareRenderer.isWebGL2 && gl.getExtension("EXT_color_buffer_float")) {
+      const floatTex = new Texture2D(engine, 8, 8, TextureFormat.R32G32B32A32, false, false);
+      const floatRT = new RenderTarget(engine, 8, 8, floatTex, null, 1);
+      cam.renderTarget = floatRT;
+      cam.render();
+
+      const floatPixels = new Float32Array(8 * 8 * 4);
+      // @ts-ignore
+      gl.bindFramebuffer(gl.FRAMEBUFFER, floatRT._platformRenderTarget._frameBuffer);
+      gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.FLOAT, floatPixels);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      for (let i = 0; i < floatPixels.length; i++) {
+        expect(Number.isFinite(floatPixels[i])).to.eq(true);
+        expect(floatPixels[i]).to.eq(0);
+      }
+
+      cam.renderTarget = null;
+      floatRT.destroy(true);
+      floatTex.destroy(true);
+    }
+
+    cam.renderTarget = null;
+    rt.destroy(true);
+    colorTex.destroy(true);
+    tempScene.destroy();
   });
 });
