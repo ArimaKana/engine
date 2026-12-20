@@ -17,6 +17,7 @@ import {
   GLTFExtensionMode,
   GLTFExtensionParser,
   GLTFExtensionSchema,
+  GLTFLoader,
   GLTFParser,
   GLTFParserContext,
   GLTFParserType,
@@ -540,5 +541,69 @@ describe("glTF instance test", function () {
     expect(materials[0].destroyed).to.be.false;
     materials[0].destroy();
     expect(materials[0].destroyed).to.be.true;
+  });
+
+  it("MeshoptDecoder releases workers cleanly and recreates them after GLTFLoader.release()", async () => {
+    const OrigWorker = globalThis.Worker;
+    let createdCount = 0;
+    let terminatedCount = 0;
+
+    class TrackedWorker extends OrigWorker {
+      constructor(scriptURL: string | URL, options?: WorkerOptions) {
+        super(scriptURL, options);
+        createdCount++;
+      }
+      override terminate(): void {
+        terminatedCount++;
+        super.terminate();
+      }
+    }
+
+    globalThis.Worker = TrackedWorker as any;
+    try {
+      const loader = new GLTFLoader();
+      await loader.initialize(engine, { glTFLoader: { meshOpt: { workerCount: 2 } } });
+      expect(createdCount).to.eq(2);
+      expect(terminatedCount).to.eq(0);
+
+      // Calling initialize/useWorkers again must terminate prior workers instead of leaking them
+      await loader.initialize(engine, { glTFLoader: { meshOpt: { workerCount: 2 } } });
+      expect(createdCount).to.eq(4);
+      expect(terminatedCount).to.eq(2);
+
+      // Releasing must terminate active workers and clear the pool
+      GLTFLoader.release();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(terminatedCount).to.eq(4);
+
+      // Subsequent EXT_meshopt_compression decode must recreate workers and settle instead of hanging
+      const fakeContext: any = {
+        get: () => Promise.resolve(new ArrayBuffer(16))
+      };
+      const extPromise = GLTFParser.executeExtensionsCreateAndParse(
+        {
+          EXT_meshopt_compression: {
+            buffer: 0,
+            byteOffset: 0,
+            byteLength: 16,
+            byteStride: 4,
+            count: 1,
+            mode: "ATTRIBUTES",
+            filter: "NONE"
+          }
+        },
+        fakeContext,
+        {}
+      );
+      await extPromise;
+      expect(createdCount).to.eq(6);
+
+      // Clean up spawned workers
+      GLTFLoader.release();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(terminatedCount).to.eq(6);
+    } finally {
+      globalThis.Worker = OrigWorker;
+    }
   });
 });
