@@ -63,6 +63,10 @@ export class FinalPass extends PipelinePass {
         TextureWrapMode.Clamp,
         TextureFilterMode.Bilinear
       );
+    } else if (this._srgbRenderTarget) {
+      this._srgbRenderTarget.getColorTexture(0)?.destroy(true);
+      this._srgbRenderTarget.destroy(true);
+      this._srgbRenderTarget = null;
     }
   }
 
@@ -91,6 +95,20 @@ export class FinalPass extends PipelinePass {
       this._srgbRenderTarget = null;
     }
     this._inputRenderTarget = null;
+  }
+
+  destroy(): void {
+    this.release();
+    if (this._sRGBmaterial) {
+      this._sRGBmaterial._addReferCount(-1);
+      this._sRGBmaterial.destroy(true);
+      this._sRGBmaterial = null;
+    }
+    if (this._antiAliasingMaterial) {
+      this._antiAliasingMaterial._addReferCount(-1);
+      this._antiAliasingMaterial.destroy(true);
+      this._antiAliasingMaterial = null;
+    }
   }
 }
 

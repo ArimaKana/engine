@@ -51,4 +51,14 @@ export class OpaqueTexturePass extends PipelinePass {
     Blitter.blitTexture(this.engine, <Texture2D>this._cameraColorTexture, this._renderTarget);
     context.camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, this._renderTarget.getColorTexture(0));
   }
+
+  release(): void {
+    const renderTarget = this._renderTarget;
+    if (renderTarget) {
+      renderTarget.getColorTexture(0)?.destroy(true);
+      renderTarget.destroy(true);
+      this._renderTarget = null;
+    }
+    this._cameraColorTexture = null;
+  }
 }

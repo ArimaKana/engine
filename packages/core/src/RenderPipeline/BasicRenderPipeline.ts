@@ -72,6 +72,21 @@ export class BasicRenderPipeline {
    */
   destroy(): void {
     this._cullingResults.destroy();
+    const internalColorTarget = this._internalColorTarget;
+    if (internalColorTarget) {
+      internalColorTarget.getColorTexture(0)?.destroy(true);
+      internalColorTarget.destroy(true);
+      this._internalColorTarget = null;
+    }
+    if (this._copyBackgroundTexture) {
+      this._copyBackgroundTexture.destroy(true);
+      this._copyBackgroundTexture = null;
+    }
+    this._cascadedShadowCasterPass.destroy();
+    this._depthOnlyPass.release();
+    this._saoPass.destroy();
+    this._opaqueTexturePass.release();
+    this._finalPass.destroy();
     this._camera = null;
   }
 
@@ -117,6 +132,8 @@ export class BasicRenderPipeline {
 
     if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
+    } else {
+      this._cascadedShadowCasterPass.release();
     }
 
     const batcherManager = engine._batcherManager;
@@ -305,6 +322,7 @@ export class BasicRenderPipeline {
       // Should revert to original render target
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
+      this._opaqueTexturePass.release();
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     }
 

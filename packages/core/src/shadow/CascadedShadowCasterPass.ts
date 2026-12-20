@@ -80,6 +80,21 @@ export class CascadedShadowCasterPass extends PipelinePass {
     this._updateReceiversShaderData(light);
   }
 
+  release(): void {
+    const renderTarget = this._renderTarget;
+    if (renderTarget) {
+      renderTarget.depthTexture?.destroy(true);
+      renderTarget.getColorTexture(0)?.destroy(true);
+      renderTarget.destroy(true);
+      this._renderTarget = null;
+      this._depthTexture = null;
+    }
+  }
+
+  destroy(): void {
+    this.release();
+  }
+
   private _renderDirectShadowMap(context: RenderContext, light: DirectLight): void {
     const {
       engine,
@@ -353,7 +368,7 @@ export class CascadedShadowCasterPass extends PipelinePass {
         this._shadowMapSize.set(1.0 / width, 1.0 / height, width, height);
       }
 
-      this._renderTarget = null;
+      this.release();
 
       const viewportOffset = this._viewportOffsets;
       const shadowTileResolution = this._shadowTileResolution;

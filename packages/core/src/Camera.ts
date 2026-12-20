@@ -840,6 +840,7 @@ export class Camera extends Component {
   protected override _onDestroy(): void {
     super._onDestroy();
     this._renderPipeline?.destroy();
+    this._frustumChangeFlag.destroy();
     this._isInvViewProjDirty.destroy();
     this._isViewMatrixDirty.destroy();
     this._addResourceReferCount(this.shaderData, -1);

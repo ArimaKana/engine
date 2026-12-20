@@ -1,4 +1,16 @@
-import { Camera, CameraClearFlags, Entity, Layer, ReplacementFailureStrategy, Shader } from "@galacean/engine-core";
+import {
+  AntiAliasing,
+  Camera,
+  CameraClearFlags,
+  DepthTextureMode,
+  DirectLight,
+  Entity,
+  Layer,
+  ReplacementFailureStrategy,
+  Shader,
+  ShadowResolution,
+  ShadowType
+} from "@galacean/engine-core";
 import { Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -376,5 +388,77 @@ describe("camera test", function () {
 
   it("destroy test", () => {
     camera.destroy();
+  });
+
+  it("releases BasicRenderPipeline internal render targets, textures, and materials on destroy and toggle", () => {
+    const scene = engine.sceneManager.activeScene;
+    const testRoot = scene.createRootEntity("pipeline_leak_test");
+    const lightEntity = testRoot.createChild("sun");
+    const directLight = lightEntity.addComponent(DirectLight);
+    directLight.shadowType = ShadowType.SoftLow;
+    scene.castShadows = true;
+
+    const camEntity = testRoot.createChild("cam");
+    const cam = camEntity.addComponent(Camera);
+    cam.depthTextureMode = DepthTextureMode.PrePass;
+    cam.opaqueTextureEnabled = true;
+    cam.antiAliasing = AntiAliasing.FXAA;
+
+    engine.update();
+
+    // @ts-ignore
+    const pipeline = cam._renderPipeline;
+    const internalRT = pipeline._internalColorTarget;
+    const internalTex = internalRT.getColorTexture(0);
+    const depthRT = pipeline._depthOnlyPass.renderTarget;
+    const depthTex = depthRT.depthTexture;
+    const opaqueRT = pipeline._opaqueTexturePass._renderTarget;
+    const opaqueTex = opaqueRT.getColorTexture(0);
+    const srgbRT = pipeline._finalPass._srgbRenderTarget;
+    const srgbTex = srgbRT.getColorTexture(0);
+    const srgbMat = pipeline._finalPass._sRGBmaterial;
+    const fxaaMat = pipeline._finalPass._antiAliasingMaterial;
+    const saoMat = pipeline._saoPass._material;
+    const shadowRT1 = pipeline._cascadedShadowCasterPass._renderTarget;
+    const shadowTex1 = shadowRT1.depthTexture || shadowRT1.getColorTexture(0);
+
+    expect(internalRT.destroyed).to.eq(false);
+    expect(depthRT.destroyed).to.eq(false);
+    expect(opaqueRT.destroyed).to.eq(false);
+    expect(srgbRT.destroyed).to.eq(false);
+    expect(shadowRT1.destroyed).to.eq(false);
+
+    // Changing shadow resolution destroys previous shadow map RT/texture without leaking
+    scene.shadowResolution = ShadowResolution.High;
+    engine.update();
+    expect(shadowRT1.destroyed).to.eq(true);
+    expect(shadowTex1.destroyed).to.eq(true);
+    const shadowRT2 = pipeline._cascadedShadowCasterPass._renderTarget;
+    const shadowTex2 = shadowRT2.depthTexture || shadowRT2.getColorTexture(0);
+    expect(shadowRT2.destroyed).to.eq(false);
+
+    // Turning off opaqueTextureEnabled and FXAA releases their RTs immediately
+    cam.opaqueTextureEnabled = false;
+    cam.antiAliasing = AntiAliasing.None;
+    engine.update();
+    expect(opaqueRT.destroyed).to.eq(true);
+    expect(opaqueTex.destroyed).to.eq(true);
+    expect(srgbRT.destroyed).to.eq(true);
+    expect(srgbTex.destroyed).to.eq(true);
+
+    // Destroying the camera destroys all remaining internal RTs, textures, and pass materials
+    cam.destroy();
+    expect(internalRT.destroyed).to.eq(true);
+    expect(internalTex.destroyed).to.eq(true);
+    expect(depthRT.destroyed).to.eq(true);
+    expect(depthTex.destroyed).to.eq(true);
+    expect(shadowRT2.destroyed).to.eq(true);
+    expect(shadowTex2.destroyed).to.eq(true);
+    expect(srgbMat.destroyed).to.eq(true);
+    expect(fxaaMat.destroyed).to.eq(true);
+    expect(saoMat.destroyed).to.eq(true);
+
+    testRoot.destroy();
+    scene.castShadows = false;
   });
 });
