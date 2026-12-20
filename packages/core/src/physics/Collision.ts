@@ -32,16 +32,23 @@ export class Collision {
     const smallerShapeId = Math.min(nativeCollision.shape0Id, nativeCollision.shape1Id);
     const factor = this.shape.id === smallerShapeId ? 1 : -1;
     const nativeContactPoints = nativeCollision.getContacts();
-    const length = nativeContactPoints.size();
-    for (let i = 0; i < length; i++) {
-      const nativeContractPoint = nativeContactPoints.get(i);
-
-      const contact = (outContacts[i] ||= new ContactPoint());
-      contact.position.copyFrom(nativeContractPoint.position);
-      contact.normal.copyFrom(nativeContractPoint.normal).scale(factor);
-      contact.impulse.copyFrom(nativeContractPoint.impulse).scale(factor);
-      contact.separation = nativeContractPoint.separation;
+    try {
+      const length = nativeContactPoints.size();
+      for (let i = 0; i < length; i++) {
+        const nativeContactPoint = nativeContactPoints.get(i);
+        try {
+          const contact = (outContacts[i] ||= new ContactPoint());
+          contact.position.copyFrom(nativeContactPoint.position);
+          contact.normal.copyFrom(nativeContactPoint.normal).scale(factor);
+          contact.impulse.copyFrom(nativeContactPoint.impulse).scale(factor);
+          contact.separation = nativeContactPoint.separation;
+        } finally {
+          nativeContactPoint.delete?.();
+        }
+      }
+      return length;
+    } finally {
+      nativeContactPoints.delete?.();
     }
-    return length;
   }
 }

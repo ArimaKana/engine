@@ -164,4 +164,62 @@ describe("Collision", function () {
       engine.sceneManager.activeScene.physics._update(1);
     });
   });
+
+  it("deletes native contact vector and point wrappers in getContacts()", function () {
+    engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
+    const box1 = addBox(new Vector3(1, 1, 1), DynamicCollider, new Vector3(-3, 0, 0));
+    const box2 = addBox(new Vector3(1, 1, 1), DynamicCollider, new Vector3(0, 0, 0));
+    box1.transform.rotate(45, 45, 0);
+
+    return new Promise<void>((done) => {
+      box1.addComponent(
+        class extends Script {
+          onCollisionEnter(other: Collision): void {
+            const contacts = [];
+            // Spy on nativeCollision.getContacts to verify .delete() is called on both vector and every point
+            // @ts-ignore
+            const nativeCollision = other._nativeCollision;
+            const origGetContacts = nativeCollision.getContacts.bind(nativeCollision);
+            let vectorDeleted = 0;
+            let pointDeleted = 0;
+            nativeCollision.getContacts = () => {
+              const vec = origGetContacts();
+              const origVecDelete = vec.delete.bind(vec);
+              const origGet = vec.get.bind(vec);
+              vec.delete = () => {
+                vectorDeleted++;
+                return origVecDelete();
+              };
+              vec.get = (idx: number) => {
+                const pt = origGet(idx);
+                const origPtDelete = pt.delete.bind(pt);
+                pt.delete = () => {
+                  pointDeleted++;
+                  return origPtDelete();
+                };
+                return pt;
+              };
+              return vec;
+            };
+
+            const count = other.getContacts(contacts);
+            expect(count).toBe(3);
+            expect(vectorDeleted).toBe(1);
+            expect(pointDeleted).toBe(3);
+
+            // Restore and stress-call getContacts repeatedly to confirm no WASM leak crash
+            nativeCollision.getContacts = origGetContacts;
+            for (let i = 0; i < 1000; i++) {
+              expect(other.getContacts(contacts)).toBe(3);
+            }
+            done();
+          }
+        }
+      );
+
+      box1.getComponent(DynamicCollider).applyForce(new Vector3(1000, 0, 0));
+      // @ts-ignore
+      engine.sceneManager.activeScene.physics._update(1);
+    });
+  });
 });

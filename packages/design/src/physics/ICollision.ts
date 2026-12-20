@@ -15,6 +15,7 @@ export interface ICollision {
 interface VectorContactPairPoint {
   size(): number;
   get(index: number): IContactPoint;
+  delete?(): void;
 }
 
 interface IContactPoint {
@@ -34,4 +35,5 @@ interface IContactPoint {
     z: number;
   };
   separation: number;
+  delete?(): void;
 }
