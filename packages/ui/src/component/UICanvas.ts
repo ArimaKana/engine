@@ -207,8 +207,9 @@ export class UICanvas extends Component implements IElement {
     if (this._sortOrder !== value) {
       this._sortOrder = value;
       this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay &&
+        this.scene &&
         // @ts-ignore
-        (this.scene._componentsManager._overlayCanvasesSortingFlag = true);
+        (this.scene._componentsManager._overlayCanvasesSortingDirty = true);
     }
   }
 
@@ -619,7 +620,7 @@ export class UICanvas extends Component implements IElement {
             element._setIsRootCanvas(!rootCanvas);
             Utils.setRootCanvas(element, rootCanvas);
           } else {
-            Utils.setRootCanvasDirty(this);
+            Utils.setRootCanvasDirty(element);
             Utils.setGroupDirty(<IGroupAble>element);
           }
         });

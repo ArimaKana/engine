@@ -1,7 +1,7 @@
 import { Camera } from "@galacean/engine-core";
 import { Vector2 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
-import { CanvasRenderMode, ResolutionAdaptationMode, UICanvas, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, Image, ResolutionAdaptationMode, UICanvas, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it } from "vitest";
 
 describe("UICanvas", async () => {
@@ -299,5 +299,62 @@ describe("UICanvas", async () => {
     const anoCloneEntity = canvasEntity.clone();
     const anoCloneCanvas = anoCloneEntity.getComponent(UICanvas);
     expect(anoCloneCanvas.renderCamera).to.eq(anoCloneEntity.findByName("camera").getComponent(Camera));
+  });
+
+  it("dirties child elements when demoted from root canvas and marks overlay sorting dirty on sortOrder change", () => {
+    const testRoot = scene.createRootEntity("ui_p0_test");
+    const subCanvasEntity = testRoot.createChild("subCanvas");
+    const subCanvas = subCanvasEntity.addComponent(UICanvas);
+    const imgEntity = subCanvasEntity.createChild("img");
+    const image = imgEntity.addComponent(Image);
+
+    // Resolve root canvas to subCanvas
+    // @ts-ignore
+    expect(image._getRootCanvas()).to.eq(subCanvas);
+    // @ts-ignore
+    expect(image._isRootCanvasDirty).to.eq(false);
+    // @ts-ignore
+    expect(image._indexInRootCanvas).to.be.greaterThanOrEqual(0);
+
+    // Adding an ancestor UICanvas demotes subCanvas (_setIsRootCanvas(false))
+    const parentCanvas = testRoot.addComponent(UICanvas);
+    // @ts-ignore
+    expect(subCanvas._isRootCanvas).to.eq(false);
+    // @ts-ignore
+    expect(image._isRootCanvasDirty).to.eq(true);
+    // @ts-ignore
+    expect(image._rootCanvas).to.eq(null);
+    // @ts-ignore
+    expect(image._indexInRootCanvas).to.eq(-1);
+    // Next lookup cleanly rebinds image to parentCanvas
+    // @ts-ignore
+    expect(image._getRootCanvas()).to.eq(parentCanvas);
+
+    // Changing sortOrder on root ScreenSpaceOverlay canvases marks _overlayCanvasesSortingDirty
+    const overlay1Entity = scene.createRootEntity("overlay1");
+    const overlay2Entity = scene.createRootEntity("overlay2");
+    const overlay1 = overlay1Entity.addComponent(UICanvas);
+    const overlay2 = overlay2Entity.addComponent(UICanvas);
+    overlay1.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+    overlay2.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+    overlay1.sortOrder = 1;
+    overlay2.sortOrder = 5;
+    // @ts-ignore
+    scene._componentsManager.sortOverlayUICanvases();
+    // @ts-ignore
+    expect(scene._componentsManager._overlayCanvasesSortingDirty).to.eq(false);
+
+    overlay1.sortOrder = 10;
+    // @ts-ignore
+    expect(scene._componentsManager._overlayCanvasesSortingDirty).to.eq(true);
+    // @ts-ignore
+    scene._componentsManager.sortOverlayUICanvases();
+    // @ts-ignore
+    const sorted = scene._componentsManager._overlayCanvases._elements.slice(0, scene._componentsManager._overlayCanvases.length);
+    expect(sorted.indexOf(overlay1)).to.be.greaterThan(sorted.indexOf(overlay2));
+
+    overlay1Entity.destroy();
+    overlay2Entity.destroy();
+    testRoot.destroy();
   });
 });
