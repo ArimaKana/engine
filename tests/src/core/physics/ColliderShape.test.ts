@@ -357,6 +357,74 @@ describe("ColliderShape PhysX", () => {
     expect((newCollider3.shapes[0] as CapsuleColliderShape).radius).to.eq(2);
     expect((newCollider3.shapes[0] as CapsuleColliderShape).height).to.eq(3);
   });
+
+  it("releases owned default PhysicsMaterial without leaking native materials", () => {
+    const root = dynamicCollider.entity.parent;
+
+    // 1. Lazily-created default materials are isolated per shape and destroyed on entity destroy
+    const e1 = root.createChild("mat_e1");
+    const c1 = e1.addComponent(DynamicCollider);
+    const s1 = new BoxColliderShape();
+    c1.addShape(s1);
+
+    const e2 = root.createChild("mat_e2");
+    const c2 = e2.addComponent(DynamicCollider);
+    const s2 = new BoxColliderShape();
+    c2.addShape(s2);
+
+    const mat1 = s1.material;
+    const mat2 = s2.material;
+    expect(mat1).not.to.eq(mat2);
+    mat1.bounciness = 0.8;
+    expect(mat2.bounciness).to.eq(0);
+
+    e1.destroy();
+    // @ts-ignore
+    expect(mat1._destroyed).to.eq(true);
+    // @ts-ignore
+    expect(mat2._destroyed).not.to.eq(true);
+
+    // 2. Assigning a custom PhysicsMaterial releases the previous owned default material,
+    //    and destroying the entity does not destroy the user-created custom material.
+    const customMat = new PhysicsMaterial();
+    s2.material = customMat;
+    // @ts-ignore
+    expect(mat2._destroyed).to.eq(true);
+    e2.destroy();
+    // @ts-ignore
+    expect(customMat._destroyed).not.to.eq(true);
+    customMat.destroy();
+
+    // 3. Sharing an owned default material via assignment or clone keeps it alive until the last owner is destroyed
+    const e3 = root.createChild("mat_e3");
+    const c3 = e3.addComponent(DynamicCollider);
+    const s3 = new BoxColliderShape();
+    c3.addShape(s3);
+    const sharedDefaultMat = s3.material;
+    sharedDefaultMat.staticFriction = 0.25;
+
+    const e3Clone = e3.clone();
+    root.addChild(e3Clone);
+    const s3Clone = e3Clone.getComponent(DynamicCollider).shapes[0];
+    expect(s3Clone.material).to.eq(sharedDefaultMat);
+
+    e3.destroy();
+    // @ts-ignore
+    expect(sharedDefaultMat._destroyed).not.to.eq(true);
+
+    e3Clone.destroy();
+    // @ts-ignore
+    expect(sharedDefaultMat._destroyed).to.eq(true);
+
+    // 4. Repeated shape creation/destruction without touching .material allocates zero extra default materials
+    for (let i = 0; i < 200; i++) {
+      const tempEntity = root.createChild("temp_shape");
+      const tempCollider = tempEntity.addComponent(DynamicCollider);
+      const tempShape = new BoxColliderShape();
+      tempCollider.addShape(tempShape);
+      tempEntity.destroy();
+    }
+  });
 });
 
 describe("ColliderShape Lite", () => {

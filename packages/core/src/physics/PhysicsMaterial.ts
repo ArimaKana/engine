@@ -15,6 +15,10 @@ export class PhysicsMaterial {
 
   /** @internal */
   _nativeMaterial: IPhysicsMaterial;
+  /** @internal */
+  _isDefaultOwned: boolean = false;
+  /** @internal */
+  _ownerCount: number = 0;
 
   constructor() {
     this._nativeMaterial = Engine._nativePhysics.createPhysicsMaterial(

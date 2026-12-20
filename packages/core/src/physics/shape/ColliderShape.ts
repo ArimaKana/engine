@@ -1,4 +1,4 @@
-import { IColliderShape } from "@galacean/engine-design";
+import { IColliderShape, IPhysics, IPhysicsMaterial } from "@galacean/engine-design";
 import { PhysicsMaterial } from "../PhysicsMaterial";
 import { Vector3 } from "@galacean/engine-math";
 import { Collider } from "../Collider";
@@ -6,12 +6,30 @@ import { deepClone, ignoreClone } from "../../clone/CloneManager";
 import { ICustomClone } from "../../clone/ComponentCloner";
 import { Engine } from "../../Engine";
 import { ColliderShapeChangeFlag } from "../enums/ColliderShapeChangeFlag";
+import { PhysicsMaterialCombineMode } from "../enums/PhysicsMaterialCombineMode";
 
 /**
  * Abstract class for collider shapes.
  */
 export abstract class ColliderShape implements ICustomClone {
   private static _idGenerator: number = 0;
+  private static _defaultNativeMaterials: WeakMap<IPhysics, IPhysicsMaterial> = new WeakMap();
+
+  private static _getDefaultNativeMaterial(): IPhysicsMaterial {
+    const nativePhysics = Engine._nativePhysics;
+    let defaultMaterial = ColliderShape._defaultNativeMaterials.get(nativePhysics);
+    if (!defaultMaterial) {
+      defaultMaterial = nativePhysics.createPhysicsMaterial(
+        0.6,
+        0.6,
+        0,
+        PhysicsMaterialCombineMode.Average,
+        PhysicsMaterialCombineMode.Average
+      );
+      ColliderShape._defaultNativeMaterials.set(nativePhysics, defaultMaterial);
+    }
+    return defaultMaterial;
+  }
 
   /** @internal */
   @ignoreClone
@@ -22,7 +40,8 @@ export abstract class ColliderShape implements ICustomClone {
 
   @ignoreClone
   protected _id: number;
-  protected _material: PhysicsMaterial;
+  @ignoreClone
+  protected _material: PhysicsMaterial = null;
   private _isTrigger: boolean = false;
   @deepClone
   private _rotation: Vector3 = new Vector3();
@@ -71,16 +90,31 @@ export abstract class ColliderShape implements ICustomClone {
    * Physical material, material can't be null.
    */
   get material(): PhysicsMaterial {
-    return this._material;
+    let material = this._material;
+    if (!material) {
+      material = new PhysicsMaterial();
+      material._isDefaultOwned = true;
+      material._ownerCount = 1;
+      this._material = material;
+      this._nativeShape?.setMaterial(material._nativeMaterial);
+    }
+    return material;
   }
 
   set material(value: PhysicsMaterial) {
     if (!value) {
       throw new Error("The physics material of the shape can't be null.");
     }
-    if (this._material !== value) {
+    const oldMaterial = this._material;
+    if (oldMaterial !== value) {
       this._material = value;
+      if (value._isDefaultOwned) {
+        value._ownerCount++;
+      }
       this._nativeShape.setMaterial(value._nativeMaterial);
+      if (oldMaterial && oldMaterial._isDefaultOwned && --oldMaterial._ownerCount === 0) {
+        oldMaterial.destroy();
+      }
     }
   }
 
@@ -125,7 +159,6 @@ export abstract class ColliderShape implements ICustomClone {
   }
 
   protected constructor() {
-    this._material = new PhysicsMaterial();
     this._id = ColliderShape._idGenerator++;
 
     this._setRotation = this._setRotation.bind(this);
@@ -166,6 +199,9 @@ export abstract class ColliderShape implements ICustomClone {
    * @internal
    */
   _cloneTo(target: ColliderShape) {
+    if (this._material) {
+      target.material = this._material;
+    }
     target._syncNative();
   }
 
@@ -173,9 +209,22 @@ export abstract class ColliderShape implements ICustomClone {
    * @internal
    */
   _destroy() {
-    this._nativeShape.destroy();
-    this._nativeShape = null;
+    if (this._nativeShape) {
+      this._nativeShape.destroy();
+      this._nativeShape = null;
+    }
+    const material = this._material;
+    if (material) {
+      this._material = null;
+      if (material._isDefaultOwned && --material._ownerCount === 0) {
+        material.destroy();
+      }
+    }
     delete Engine._physicalObjectsMap[this._id];
+  }
+
+  protected _getNativeMaterial(): IPhysicsMaterial {
+    return this._material ? this._material._nativeMaterial : ColliderShape._getDefaultNativeMaterial();
   }
 
   protected _syncNative(): void {
@@ -183,7 +232,7 @@ export abstract class ColliderShape implements ICustomClone {
     this._nativeShape.setRotation(this._rotation);
     this._nativeShape.setContactOffset(this._contactOffset);
     this._nativeShape.setIsTrigger(this._isTrigger);
-    this._nativeShape.setMaterial(this._material._nativeMaterial);
+    this._nativeShape.setMaterial(this._getNativeMaterial());
 
     this._collider?._handleShapesChanged(ColliderShapeChangeFlag.Property);
   }
