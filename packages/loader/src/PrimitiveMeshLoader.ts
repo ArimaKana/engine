@@ -9,7 +9,7 @@ import {
   resourceLoader
 } from "@galacean/engine-core";
 
-@resourceLoader(AssetType.PrimitiveMesh, ["mesh"], false)
+@resourceLoader(AssetType.PrimitiveMesh, [], false)
 class PrimitiveMeshLoader extends Loader<ModelMesh> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<ModelMesh> {
     const { engine } = resourceManager;

@@ -10,7 +10,7 @@ import {
 import { RequestConfig } from "@galacean/engine-core/types/asset/request";
 import { decode } from "../..";
 
-@resourceLoader("EditorTexture2D", ["prefab"], true)
+@resourceLoader("EditorTexture2D", [], true)
 export class EditorTextureLoader extends Loader<Texture2D> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<Texture2D> {
     const requestConfig = <RequestConfig>{
@@ -23,7 +23,7 @@ export class EditorTextureLoader extends Loader<Texture2D> {
         // @ts-ignore
         ._request<ArrayBuffer>(url, requestConfig)
         .then((data) => {
-          decode<Texture2D>(data, resourceManager.engine).then((texture) => {
+          return decode<Texture2D>(data, resourceManager.engine).then((texture) => {
             resourceManager.addContentRestorer(new EditorTexture2DContentRestorer(texture, url, requestConfig));
             resolve(texture);
           });

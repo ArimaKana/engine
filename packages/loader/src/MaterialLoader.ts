@@ -42,7 +42,7 @@ function parseProperty(object: Object, key: string, value: any) {
   }
 }
 
-@resourceLoader(AssetType.Material, ["json"])
+@resourceLoader(AssetType.Material, [])
 class MaterialLoader extends Loader<Material> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<Material> {
     return new AssetPromise((resolve, reject) => {
