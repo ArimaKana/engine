@@ -1,10 +1,11 @@
 import { Color } from "@galacean/engine-math";
 import { deepClone, ignoreClone } from "../../clone/CloneManager";
+import { ICustomClone } from "../../clone/ComponentCloner";
 
 /**
  * Particle gradient.
  */
-export class ParticleGradient {
+export class ParticleGradient implements ICustomClone {
   @deepClone
   private _colorKeys: GradientColorKey[] = [];
   @deepClone
@@ -14,8 +15,10 @@ export class ParticleGradient {
   @ignoreClone
   private _alphaTypeArray: Float32Array;
 
-  private _colorTypeArrayDirty: boolean = false;
-  private _alphaTypeArrayDirty: boolean = false;
+  @ignoreClone
+  private _colorTypeArrayDirty: boolean = true;
+  @ignoreClone
+  private _alphaTypeArrayDirty: boolean = true;
 
   /**
    * The color keys of the gradient.
@@ -141,13 +144,33 @@ export class ParticleGradient {
     currentAlphaKeys.length = 0;
 
     for (let i = 0, n = colorKeys.length; i < n; i++) {
-      this._addKey(currentColorKeys, colorKeys[i]);
+      const key = colorKeys[i];
+      key._onValueChanged = this._setColorTypeArrayDirty.bind(this);
+      this._addKey(currentColorKeys, key);
     }
     for (let i = 0, n = alphaKeys.length; i < n; i++) {
-      this._addKey(currentAlphaKeys, alphaKeys[i]);
+      const key = alphaKeys[i];
+      key._onValueChanged = this._setAlphaTypeArrayDirty.bind(this);
+      this._addKey(currentAlphaKeys, key);
     }
     this._alphaTypeArrayDirty = true;
     this._colorTypeArrayDirty = true;
+  }
+
+  /**
+   * @internal
+   */
+  _cloneTo(target: ParticleGradient): void {
+    const colorKeys = target._colorKeys;
+    for (let i = 0, n = colorKeys.length; i < n; i++) {
+      colorKeys[i]._onValueChanged = target._setColorTypeArrayDirty.bind(target);
+    }
+    const alphaKeys = target._alphaKeys;
+    for (let i = 0, n = alphaKeys.length; i < n; i++) {
+      alphaKeys[i]._onValueChanged = target._setAlphaTypeArrayDirty.bind(target);
+    }
+    target._colorTypeArrayDirty = true;
+    target._alphaTypeArrayDirty = true;
   }
 
   /**
@@ -224,9 +247,11 @@ export class ParticleGradient {
  */
 export class GradientColorKey {
   /** @internal */
+  @ignoreClone
   _onValueChanged: () => void = null;
 
   private _time: number;
+  @deepClone
   private _color: Color = new Color();
 
   /**
@@ -263,7 +288,9 @@ export class GradientColorKey {
     this._time = time;
     color && this._color.copyFrom(color);
     // @ts-ignore
-    this._color._onValueChanged = this._onValueChanged;
+    this._color._onValueChanged = () => {
+      this._onValueChanged?.();
+    };
   }
 }
 
@@ -272,6 +299,7 @@ export class GradientColorKey {
  */
 export class GradientAlphaKey {
   /** @internal */
+  @ignoreClone
   _onValueChanged: () => void = null;
 
   private _time: number;

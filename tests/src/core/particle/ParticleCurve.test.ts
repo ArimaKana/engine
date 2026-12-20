@@ -1,4 +1,5 @@
-import { CurveKey, ParticleCompositeCurve, ParticleCurve, ParticleCurveMode } from "@galacean/engine-core";
+import { CurveKey, ParticleCompositeCurve, ParticleCurve, ParticleCurveMode, TrailRenderer } from "@galacean/engine-core";
+import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { describe, expect, it } from "vitest";
 
 describe("ParticleCurve tests", () => {
@@ -69,6 +70,41 @@ describe("ParticleCurve tests", () => {
  +  expect(curve.keys[0].value).to.equal(0.4);
  +  
     curve.removeKey(0);
- +  expect(curve.keys.length).to.equal(0);
+    expect(curve.keys.length).to.equal(0);
+  });
+
+  it("cloned ParticleCurve populates GPU typed array and reflects key edits independently", async () => {
+    const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const root = engine.sceneManager.activeScene.createRootEntity("curve_clone_root");
+    const entity = root.createChild("trail");
+    const trail = entity.addComponent(TrailRenderer);
+    trail.widthCurve = new ParticleCurve(new CurveKey(0, 1.0), new CurveKey(1, 0.25));
+
+    // Evaluate once on source so source._typeArrayDirty becomes false
+    // @ts-ignore
+    const srcArr = trail.widthCurve._getTypeArray();
+    expect(srcArr[0]).to.equal(0);
+    expect(srcArr[1]).to.equal(1.0);
+    expect(srcArr[2]).to.equal(1);
+    expect(srcArr[3]).to.equal(0.25);
+
+    // Clone after evaluation
+    const clonedEntity = entity.clone();
+    const clonedTrail = clonedEntity.getComponent(TrailRenderer);
+    // @ts-ignore
+    const clonedArr = clonedTrail.widthCurve._getTypeArray();
+    expect(clonedArr[0]).to.equal(0);
+    expect(clonedArr[1]).to.equal(1.0);
+    expect(clonedArr[2]).to.equal(1);
+    expect(clonedArr[3]).to.equal(0.25);
+
+    // Mutating cloned key must mark cloned typed array dirty without affecting source
+    clonedTrail.widthCurve.keys[1].value = 0.75;
+    // @ts-ignore
+    expect(clonedTrail.widthCurve._getTypeArray()[3]).to.equal(0.75);
+    // @ts-ignore
+    expect(trail.widthCurve._getTypeArray()[3]).to.equal(0.25);
+
+    engine.destroy();
   });
 });

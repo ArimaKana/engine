@@ -1,17 +1,19 @@
 import { UpdateFlagManager } from "../../UpdateFlagManager";
 import { deepClone, ignoreClone } from "../../clone/CloneManager";
+import { ICustomClone } from "../../clone/ComponentCloner";
 
 /**
  * Particle curve.
  */
-export class ParticleCurve {
+export class ParticleCurve implements ICustomClone {
   @ignoreClone
   private _updateManager = new UpdateFlagManager();
   @deepClone
   private _keys = new Array<CurveKey>();
   @ignoreClone
   private _typeArray: Float32Array;
-  private _typeArrayDirty = false;
+  @ignoreClone
+  private _typeArrayDirty = true;
   @ignoreClone
   private _updateDispatch: () => void;
 
@@ -27,7 +29,10 @@ export class ParticleCurve {
    * @param keys - The keys of the curve
    */
   constructor(...keys: CurveKey[]) {
-    this._updateDispatch = this._updateManager.dispatch.bind(this._updateManager);
+    this._updateDispatch = () => {
+      this._typeArrayDirty = true;
+      this._updateManager.dispatch();
+    };
 
     for (let i = 0, n = keys.length; i < n; i++) {
       const key = keys[i];
@@ -80,11 +85,26 @@ export class ParticleCurve {
    * @param keys - The keys
    */
   setKeys(keys: CurveKey[]): void {
-    this._keys.length = 0;
+    const currentKeys = this._keys;
+    for (let i = 0, n = currentKeys.length; i < n; i++) {
+      currentKeys[i]._unRegisterOnValueChanged(this._updateDispatch);
+    }
+    currentKeys.length = 0;
     for (let i = 0, n = keys.length; i < n; i++) {
       this.addKey(keys[i]);
     }
     this._typeArrayDirty = true;
+  }
+
+  /**
+   * @internal
+   */
+  _cloneTo(target: ParticleCurve): void {
+    const keys = target._keys;
+    for (let i = 0, n = keys.length; i < n; i++) {
+      keys[i]._registerOnValueChanged(target._updateDispatch);
+    }
+    target._typeArrayDirty = true;
   }
 
   /**
