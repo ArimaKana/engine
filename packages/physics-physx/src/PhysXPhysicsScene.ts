@@ -42,8 +42,9 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private readonly _onTriggerStay?: (index1: number, index2: number) => void;
 
   private _currentEvents: DisorderedArray<TriggerEvent> = new DisorderedArray<TriggerEvent>();
-
   private _eventPool: TriggerEvent[] = [];
+  private _contactEvents: ContactEvent[] = [];
+  private _contactEventPool: ContactEvent[] = [];
 
   constructor(
     physXPhysics: PhysXPhysics,
@@ -73,13 +74,13 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
     const triggerCallback = {
       onContactBegin: (collision) => {
-        this._onContactEnter(collision);
+        this._queueContactEvent(ContactEventType.Enter, collision);
       },
       onContactEnd: (collision) => {
-        this._onContactExit(collision);
+        this._queueContactEvent(ContactEventType.Exit, collision);
       },
       onContactPersist: (collision) => {
-        this._onContactStay(collision);
+        this._queueContactEvent(ContactEventType.Stay, collision);
       },
       onTriggerBegin: (index1, index2) => {
         const event = index1 < index2 ? this._getTrigger(index1, index2) : this._getTrigger(index2, index1);
@@ -90,14 +91,20 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         let event: TriggerEvent;
         if (index1 < index2) {
           const subMap = this._physXManager._eventMap[index1];
-          event = subMap[index2];
-          subMap[index2] = undefined;
+          if (subMap) {
+            event = subMap[index2];
+            subMap[index2] = undefined;
+          }
         } else {
           const subMap = this._physXManager._eventMap[index2];
-          event = subMap[index1];
-          subMap[index1] = undefined;
+          if (subMap) {
+            event = subMap[index1];
+            subMap[index1] = undefined;
+          }
         }
-        event.state = TriggerEventState.Exit;
+        if (event) {
+          event.state = TriggerEventState.Exit;
+        }
       }
     };
 
@@ -181,6 +188,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   update(elapsedTime: number): void {
     this._simulate(elapsedTime);
     this._fetchResults();
+    this._fireContactEvents();
     this._fireEvent();
   }
 
@@ -412,7 +420,10 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         currentEvents.deleteByIndex(i);
         eventPool.push(event);
         // If the shape is big index, should clear from the small index shape subMap
-        eventMap[event.index1][id] = undefined;
+        const subMap = eventMap[event.index1];
+        if (subMap) {
+          subMap[id] = undefined;
+        }
       }
     });
     delete eventMap[id];
@@ -518,12 +529,49 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return event;
   }
 
+  private _queueContactEvent(type: ContactEventType, nativeCollision: ICollision): void {
+    const event = this._contactEventPool.length ? this._contactEventPool.pop() : new ContactEvent();
+    event.init(type, nativeCollision);
+    this._contactEvents.push(event);
+  }
+
+  private _fireContactEvents(): void {
+    const events = this._contactEvents;
+    const count = events.length;
+    if (count === 0) {
+      return;
+    }
+    this._contactEvents = [];
+    try {
+      for (let i = 0; i < count; i++) {
+        const event = events[i];
+        switch (event.type) {
+          case ContactEventType.Enter:
+            this._onContactEnter(event);
+            break;
+          case ContactEventType.Stay:
+            this._onContactStay(event);
+            break;
+          case ContactEventType.Exit:
+            this._onContactExit(event);
+            break;
+        }
+      }
+    } finally {
+      const pool = this._contactEventPool;
+      for (let i = 0; i < count; i++) {
+        pool.push(events[i]);
+      }
+      events.length = 0;
+    }
+  }
+
   private _fireEvent(): void {
     const { _eventPool: eventPool, _currentEvents: currentEvents } = this;
     currentEvents.forEach((event, i) => {
       if (event.state == TriggerEventState.Enter) {
-        this._onTriggerEnter(event.index1, event.index2);
         event.state = TriggerEventState.Stay;
+        this._onTriggerEnter(event.index1, event.index2);
       } else if (event.state == TriggerEventState.Stay) {
         this._onTriggerStay(event.index1, event.index2);
       } else if (event.state == TriggerEventState.Exit) {
@@ -532,6 +580,88 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         eventPool.push(event);
       }
     });
+  }
+}
+
+enum ContactEventType {
+  Enter,
+  Stay,
+  Exit
+}
+
+class ContactPointData {
+  position = { x: 0, y: 0, z: 0 };
+  normal = { x: 0, y: 0, z: 0 };
+  impulse = { x: 0, y: 0, z: 0 };
+  separation = 0;
+}
+
+class ContactPointVector {
+  private _points: ContactPointData[] = [];
+  private _length = 0;
+
+  size(): number {
+    return this._length;
+  }
+
+  get(index: number): ContactPointData {
+    return this._points[index];
+  }
+
+  copyFrom(nativeCollision: ICollision): void {
+    const nativeContacts = nativeCollision.getContacts();
+    try {
+      const length = nativeContacts.size();
+      this._length = length;
+      for (let i = 0; i < length; i++) {
+        const nativePoint = nativeContacts.get(i);
+        try {
+          const point = (this._points[i] ||= new ContactPointData());
+          point.position.x = nativePoint.position.x;
+          point.position.y = nativePoint.position.y;
+          point.position.z = nativePoint.position.z;
+          point.normal.x = nativePoint.normal.x;
+          point.normal.y = nativePoint.normal.y;
+          point.normal.z = nativePoint.normal.z;
+          point.impulse.x = nativePoint.impulse.x;
+          point.impulse.y = nativePoint.impulse.y;
+          point.impulse.z = nativePoint.impulse.z;
+          point.separation = nativePoint.separation;
+        } finally {
+          nativePoint.delete?.();
+        }
+      }
+    } finally {
+      nativeContacts.delete?.();
+    }
+  }
+
+  clear(): void {
+    this._length = 0;
+  }
+}
+
+class ContactEvent implements ICollision {
+  type: ContactEventType;
+  shape0Id: number = 0;
+  shape1Id: number = 0;
+  contactCount: number = 0;
+  private _contacts = new ContactPointVector();
+
+  getContacts(): ContactPointVector {
+    return this._contacts;
+  }
+
+  init(type: ContactEventType, nativeCollision: ICollision): void {
+    this.type = type;
+    this.shape0Id = nativeCollision.shape0Id;
+    this.shape1Id = nativeCollision.shape1Id;
+    this.contactCount = nativeCollision.contactCount;
+    if (this.contactCount > 0) {
+      this._contacts.copyFrom(nativeCollision);
+    } else {
+      this._contacts.clear();
+    }
   }
 }
 

@@ -4,6 +4,8 @@ import {
   CharacterController,
   Collider,
   ColliderShape,
+  Collision,
+  DisorderedArray,
   DynamicCollider,
   Entity,
   HitResult,
@@ -1773,6 +1775,86 @@ describe("Physics Test", () => {
       expect(characterController.shapes.length).eq(0);
       expect(characterController.destroyed).eq(true);
       expect(newScene.destroyed).eq(true);
+    });
+
+    it("safely destroys other entity inside onCollisionEnter and onTriggerEnter without crashing", () => {
+      const physicsMgr = enginePhysX.sceneManager.scenes[0].physics;
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("root");
+
+      // 1. Destroy other entity inside onCollisionEnter
+      const bullet = root.createChild("bullet");
+      const target = root.createChild("target");
+      setColliderProps(bullet, true, false, false);
+      setColliderProps(target, true, false, false);
+      let collisionHandledCount = 0;
+      bullet.addComponent(
+        class extends Script {
+          onCollisionEnter(): void {
+            collisionHandledCount++;
+            target.destroy();
+          }
+        }
+      );
+      target.addComponent(
+        class extends Script {
+          onCollisionEnter(): void {
+            collisionHandledCount++;
+            bullet.destroy();
+          }
+        }
+      );
+
+      expect(() => {
+        updatePhysics(physicsMgr);
+      }).not.toThrow();
+      expect(collisionHandledCount).to.eq(1);
+      expect(bullet.destroyed || target.destroyed).to.eq(true);
+
+      // 2. Destroy other entity inside onTriggerEnter
+      const sensor = root.createChild("sensor");
+      const pickup = root.createChild("pickup");
+      setColliderProps(sensor, true, true, false);
+      setColliderProps(pickup, false, false, false);
+      let triggerHandledCount = 0;
+      sensor.addComponent(
+        class extends Script {
+          onTriggerEnter(): void {
+            triggerHandledCount++;
+            pickup.destroy();
+          }
+        }
+      );
+      pickup.addComponent(
+        class extends Script {
+          onTriggerEnter(): void {
+            triggerHandledCount++;
+            sensor.destroy();
+          }
+        }
+      );
+
+      expect(() => {
+        updatePhysics(physicsMgr);
+      }).not.toThrow();
+      expect(triggerHandledCount).to.eq(1);
+      expect(sensor.destroyed || pickup.destroyed).to.eq(true);
+
+      // 3. DisorderedArray remains consistent on out-of-bounds deleteByIndex and thrown callbacks
+      const arr = new DisorderedArray<string>();
+      arr.add("a");
+      arr.add("b");
+      expect(arr.deleteByIndex(-1)).to.eq(null);
+      expect(arr.deleteByIndex(5)).to.eq(null);
+      expect(arr.length).to.eq(2);
+
+      expect(() => {
+        arr.forEach((v, idx) => {
+          arr.deleteByIndex(idx);
+          throw new Error("boom");
+        });
+      }).toThrow("boom");
+      expect(arr.isLopping).to.eq(false);
+      expect(arr.length).to.eq(1);
     });
 
     afterEach(() => {

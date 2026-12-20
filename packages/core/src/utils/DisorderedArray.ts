@@ -81,11 +81,16 @@ export class DisorderedArray<T> {
    * @returns The replaced item is used to reset its index
    */
   deleteByIndex(index: number): T {
+    if (index < 0 || index >= this.length) {
+      return null;
+    }
     const elements = this._elements;
     let end: T;
     if (this._loopCounter > 0) {
-      this._elements[index] = null;
-      this._blankCount++;
+      if (elements[index] !== null) {
+        elements[index] = null;
+        this._blankCount++;
+      }
     } else {
       const endIndex = this.length - 1;
       if (index !== endIndex) {
@@ -107,11 +112,14 @@ export class DisorderedArray<T> {
   forEach(callbackFn: (element: T, index: number) => void, swapFn?: (element: T, index: number) => void): void {
     this._startLoop();
     const elements = this._elements;
-    for (let i = 0, n = this.length; i < n; i++) {
-      const element = elements[i];
-      element && callbackFn(element, i);
+    try {
+      for (let i = 0, n = this.length; i < n; i++) {
+        const element = elements[i];
+        element && callbackFn(element, i);
+      }
+    } finally {
+      this._endLoop(swapFn);
     }
-    this._endLoop(swapFn);
   }
 
   /**
@@ -123,11 +131,14 @@ export class DisorderedArray<T> {
     this._startLoop();
     const preEnd = this.length;
     const elements = this._elements;
-    for (let i = 0, n = preEnd; i < n; i++) {
-      const element = elements[i];
-      element && callbackFn(element, i);
+    try {
+      for (let i = 0, n = preEnd; i < n; i++) {
+        const element = elements[i];
+        element && callbackFn(element, i);
+      }
+    } finally {
+      this._endLoopAndClean(preEnd, elements, swapFn);
     }
-    this._endLoopAndClean(preEnd, elements, swapFn);
   }
 
   /**
@@ -186,12 +197,16 @@ export class DisorderedArray<T> {
     }
 
     let index = 0;
-    for (let i = preEnd, n = this.length; i < n; i++) {
+    const oldLength = this.length;
+    for (let i = preEnd; i < oldLength; i++) {
       const element = elements[i];
       if (!element) continue;
       elements[index] = element;
       swapFn?.(element, index);
       index++;
+    }
+    for (let i = index; i < oldLength; i++) {
+      elements[i] = null;
     }
     this.length = index;
     this._blankCount = 0;

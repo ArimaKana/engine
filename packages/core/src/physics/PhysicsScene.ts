@@ -38,28 +38,35 @@ export class PhysicsScene {
     const { shape0Id, shape1Id } = nativeCollision;
     const shape1 = physicalObjectsMap[shape0Id];
     const shape2 = physicalObjectsMap[shape1Id];
+    if (!shape1 || !shape2) return;
     const collision = PhysicsScene._collision;
     collision._nativeCollision = nativeCollision;
 
-    shape1.collider.entity._scripts.forEach(
-      (element: Script) => {
-        collision.shape = shape2;
-        element.onCollisionEnter(collision);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider1 = shape1.collider;
+    if (collider1 && !collider1.destroyed && collider1.entity) {
+      collider1.entity._scripts.forEach(
+        (element: Script) => {
+          collision.shape = shape2;
+          element.onCollisionEnter(collision);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
 
-    shape2.collider.entity._scripts.forEach(
-      (element: Script) => {
-        collision.shape = shape1;
-        element.onCollisionEnter(collision);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider2 = shape2.collider;
+    if (collider2 && !collider2.destroyed && collider2.entity) {
+      collider2.entity._scripts.forEach(
+        (element: Script) => {
+          collision.shape = shape1;
+          element.onCollisionEnter(collision);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
   };
 
   private _onContactExit = (nativeCollision: ICollision) => {
@@ -67,127 +74,164 @@ export class PhysicsScene {
     const { shape0Id, shape1Id } = nativeCollision;
     const shape1 = physicalObjectsMap[shape0Id];
     const shape2 = physicalObjectsMap[shape1Id];
+    if (!shape1 || !shape2) return;
     const collision = PhysicsScene._collision;
     collision._nativeCollision = nativeCollision;
 
-    shape1.collider.entity._scripts.forEach(
-      (element: Script) => {
-        collision.shape = shape2;
-        element.onCollisionExit(collision);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider1 = shape1.collider;
+    if (collider1 && !collider1.destroyed && collider1.entity) {
+      collider1.entity._scripts.forEach(
+        (element: Script) => {
+          collision.shape = shape2;
+          element.onCollisionExit(collision);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
 
-    shape2.collider.entity._scripts.forEach(
-      (element: Script) => {
-        collision.shape = shape1;
-        element.onCollisionExit(collision);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider2 = shape2.collider;
+    if (collider2 && !collider2.destroyed && collider2.entity) {
+      collider2.entity._scripts.forEach(
+        (element: Script) => {
+          collision.shape = shape1;
+          element.onCollisionExit(collision);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
   };
+
   private _onContactStay = (nativeCollision: ICollision) => {
     const physicalObjectsMap = Engine._physicalObjectsMap;
     const { shape0Id, shape1Id } = nativeCollision;
     const shape1 = physicalObjectsMap[shape0Id];
     const shape2 = physicalObjectsMap[shape1Id];
+    if (!shape1 || !shape2) return;
     const collision = PhysicsScene._collision;
     collision._nativeCollision = nativeCollision;
 
-    shape1.collider.entity._scripts.forEach(
-      (element: Script) => {
-        collision.shape = shape2;
-        element.onCollisionStay(collision);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider1 = shape1.collider;
+    if (collider1 && !collider1.destroyed && collider1.entity) {
+      collider1.entity._scripts.forEach(
+        (element: Script) => {
+          collision.shape = shape2;
+          element.onCollisionStay(collision);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
 
-    shape2.collider.entity._scripts.forEach(
-      (element: Script) => {
-        collision.shape = shape1;
-        element.onCollisionStay(collision);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider2 = shape2.collider;
+    if (collider2 && !collider2.destroyed && collider2.entity) {
+      collider2.entity._scripts.forEach(
+        (element: Script) => {
+          collision.shape = shape1;
+          element.onCollisionStay(collision);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
   };
+
   private _onTriggerEnter = (obj1: number, obj2: number) => {
     const physicalObjectsMap = Engine._physicalObjectsMap;
     const shape1 = physicalObjectsMap[obj1];
     const shape2 = physicalObjectsMap[obj2];
+    if (!shape1 || !shape2) return;
 
-    shape1.collider.entity._scripts.forEach(
-      (element: Script) => {
-        element.onTriggerEnter(shape2);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider1 = shape1.collider;
+    if (collider1 && !collider1.destroyed && collider1.entity) {
+      collider1.entity._scripts.forEach(
+        (element: Script) => {
+          element.onTriggerEnter(shape2);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
 
-    shape2.collider.entity._scripts.forEach(
-      (element: Script) => {
-        element.onTriggerEnter(shape1);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider2 = shape2.collider;
+    if (collider2 && !collider2.destroyed && collider2.entity) {
+      collider2.entity._scripts.forEach(
+        (element: Script) => {
+          element.onTriggerEnter(shape1);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
   };
 
   private _onTriggerExit = (obj1: number, obj2: number) => {
     const physicalObjectsMap = Engine._physicalObjectsMap;
     const shape1 = physicalObjectsMap[obj1];
     const shape2 = physicalObjectsMap[obj2];
+    if (!shape1 || !shape2) return;
 
-    shape1.collider.entity._scripts.forEach(
-      (element: Script) => {
-        element.onTriggerExit(shape2);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider1 = shape1.collider;
+    if (collider1 && !collider1.destroyed && collider1.entity) {
+      collider1.entity._scripts.forEach(
+        (element: Script) => {
+          element.onTriggerExit(shape2);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
 
-    shape2.collider.entity._scripts.forEach(
-      (element: Script) => {
-        element.onTriggerExit(shape1);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider2 = shape2.collider;
+    if (collider2 && !collider2.destroyed && collider2.entity) {
+      collider2.entity._scripts.forEach(
+        (element: Script) => {
+          element.onTriggerExit(shape1);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
   };
 
   private _onTriggerStay = (obj1: number, obj2: number) => {
     const physicalObjectsMap = Engine._physicalObjectsMap;
     const shape1 = physicalObjectsMap[obj1];
     const shape2 = physicalObjectsMap[obj2];
+    if (!shape1 || !shape2) return;
 
-    shape1.collider.entity._scripts.forEach(
-      (element: Script) => {
-        element.onTriggerStay(shape2);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider1 = shape1.collider;
+    if (collider1 && !collider1.destroyed && collider1.entity) {
+      collider1.entity._scripts.forEach(
+        (element: Script) => {
+          element.onTriggerStay(shape2);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
 
-    shape2.collider.entity._scripts.forEach(
-      (element: Script) => {
-        element.onTriggerStay(shape1);
-      },
-      (element: Script, index: number) => {
-        element._entityScriptsIndex = index;
-      }
-    );
+    const collider2 = shape2.collider;
+    if (collider2 && !collider2.destroyed && collider2.entity) {
+      collider2.entity._scripts.forEach(
+        (element: Script) => {
+          element.onTriggerStay(shape1);
+        },
+        (element: Script, index: number) => {
+          element._entityScriptsIndex = index;
+        }
+      );
+    }
   };
 
   /**

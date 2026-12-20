@@ -176,42 +176,44 @@ describe("Collision", function () {
         class extends Script {
           onCollisionEnter(other: Collision): void {
             const contacts = [];
-            // Spy on nativeCollision.getContacts to verify .delete() is called on both vector and every point
-            // @ts-ignore
-            const nativeCollision = other._nativeCollision;
-            const origGetContacts = nativeCollision.getContacts.bind(nativeCollision);
-            let vectorDeleted = 0;
-            let pointDeleted = 0;
-            nativeCollision.getContacts = () => {
-              const vec = origGetContacts();
-              const origVecDelete = vec.delete.bind(vec);
-              const origGet = vec.get.bind(vec);
-              vec.delete = () => {
-                vectorDeleted++;
-                return origVecDelete();
-              };
-              vec.get = (idx: number) => {
-                const pt = origGet(idx);
-                const origPtDelete = pt.delete.bind(pt);
-                pt.delete = () => {
-                  pointDeleted++;
-                  return origPtDelete();
-                };
-                return pt;
-              };
-              return vec;
-            };
-
-            const count = other.getContacts(contacts);
-            expect(count).toBe(3);
-            expect(vectorDeleted).toBe(1);
-            expect(pointDeleted).toBe(3);
-
-            // Restore and stress-call getContacts repeatedly to confirm no WASM leak crash
-            nativeCollision.getContacts = origGetContacts;
             for (let i = 0; i < 1000; i++) {
               expect(other.getContacts(contacts)).toBe(3);
             }
+
+            // Also verify Collision.getContacts calls .delete() on Embind-style native wrappers
+            let vectorDeleted = 0;
+            let pointDeleted = 0;
+            const fakeNative = {
+              shape0Id: box1.getComponent(DynamicCollider).shapes[0].id,
+              shape1Id: box2.getComponent(DynamicCollider).shapes[0].id,
+              contactCount: 2,
+              getContacts: () => ({
+                size: () => 2,
+                get: () => ({
+                  position: { x: 1, y: 2, z: 3 },
+                  normal: { x: 0, y: 1, z: 0 },
+                  impulse: { x: 0, y: 5, z: 0 },
+                  separation: -0.01,
+                  delete: () => {
+                    pointDeleted++;
+                  }
+                }),
+                delete: () => {
+                  vectorDeleted++;
+                }
+              })
+            };
+            // @ts-ignore
+            const prevNative = other._nativeCollision;
+            // @ts-ignore
+            other._nativeCollision = fakeNative;
+            const fakeOut = [];
+            expect(other.getContacts(fakeOut)).toBe(2);
+            expect(vectorDeleted).toBe(1);
+            expect(pointDeleted).toBe(2);
+            // @ts-ignore
+            other._nativeCollision = prevNative;
+
             done();
           }
         }

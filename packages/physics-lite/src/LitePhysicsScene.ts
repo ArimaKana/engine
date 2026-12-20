@@ -282,7 +282,10 @@ export class LitePhysicsScene implements IPhysicsScene {
         currentEvents.deleteByIndex(i);
         eventPool.push(event);
         // If the shape is big index, should clear from the small index shape subMap
-        eventMap[event.index1][id] = undefined;
+        const subMap = eventMap[event.index1];
+        if (subMap) {
+          subMap[id] = undefined;
+        }
       }
     });
     delete eventMap[id];
@@ -404,15 +407,18 @@ export class LitePhysicsScene implements IPhysicsScene {
     currentEvents.forEach((event, i) => {
       if (!event.alreadyInvoked) {
         if (event.state == TriggerEventState.Enter) {
+          event.alreadyInvoked = true;
           this._onTriggerEnter(event.index1, event.index2);
-          event.alreadyInvoked = true;
         } else if (event.state == TriggerEventState.Stay) {
-          this._onTriggerStay(event.index1, event.index2);
           event.alreadyInvoked = true;
+          this._onTriggerStay(event.index1, event.index2);
         }
       } else {
         event.state = TriggerEventState.Exit;
-        this._eventMap[event.index1][event.index2] = undefined;
+        const subMap = this._eventMap[event.index1];
+        if (subMap) {
+          subMap[event.index2] = undefined;
+        }
 
         currentEvents.deleteByIndex(i);
         this._onTriggerExit(event.index1, event.index2);
