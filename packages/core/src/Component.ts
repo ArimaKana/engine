@@ -113,6 +113,9 @@ export class Component extends EngineObject {
    * @internal
    */
   _setActive(value: boolean, activeChangeFlag: ActiveChangeFlag): void {
+    if (this._destroyed) {
+      return;
+    }
     const entity = this._entity;
 
     // Process active in scene, precautions are the same as below
@@ -121,11 +124,17 @@ export class Component extends EngineObject {
         if (!this._phasedActiveInScene && entity._isActiveInScene && this._enabled) {
           this._phasedActiveInScene = true;
           this._onEnableInScene();
+          if (this._destroyed) {
+            return;
+          }
         }
       } else {
         if (this._phasedActiveInScene && !(entity._isActiveInScene && this._enabled)) {
           this._phasedActiveInScene = false;
           this._onDisableInScene();
+          if (this._destroyed) {
+            return;
+          }
         }
       }
     }
@@ -137,6 +146,9 @@ export class Component extends EngineObject {
         if (!this._awoken && entity._isActiveInHierarchy) {
           this._awoken = true;
           this._onAwake();
+          if (this._destroyed) {
+            return;
+          }
         }
         // Developer maybe do `isActive = false` in `onAwake` method
         // Enable condition is phased active state is false && current component is active in hierarchy
@@ -165,9 +177,13 @@ export class Component extends EngineObject {
     super._onDestroy();
     const entity = this._entity;
     entity._removeComponent(this);
-    if (this._enabled) {
-      entity._isActiveInScene && this._onDisableInScene();
-      entity._isActiveInHierarchy && this._onDisable();
+    if (this._phasedActiveInScene) {
+      this._phasedActiveInScene = false;
+      this._onDisableInScene();
+    }
+    if (this._phasedActive) {
+      this._phasedActive = false;
+      this._onDisable();
     }
   }
 }

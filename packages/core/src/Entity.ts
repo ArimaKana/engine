@@ -747,7 +747,8 @@ export class Entity extends EngineObject {
   private _setActiveComponents(isActive: boolean, activeChangeFlag: ActiveChangeFlag): void {
     const activeChangedComponents = this._activeChangedComponents;
     for (let i = 0, length = activeChangedComponents.length; i < length; ++i) {
-      activeChangedComponents[i]._setActive(isActive, activeChangeFlag);
+      const component = activeChangedComponents[i];
+      !component.destroyed && component._setActive(isActive, activeChangeFlag);
     }
     this._scene._componentsManager.putActiveChangedTempList(activeChangedComponents);
     this._activeChangedComponents = null;

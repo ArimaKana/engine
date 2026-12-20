@@ -398,5 +398,89 @@ describe("Script", () => {
       engine.update();
       expect(tag).to.equal("script2");
     });
+
+    it("destroying sibling or child component during activation does not corrupt ComponentsManager or resurrect zombie component", async () => {
+      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      const scene = engine.sceneManager.activeScene;
+      const rootEntity = scene.createRootEntity("root");
+
+      // Pre-existing live script in ComponentsManager (previously evicted by deleteByIndex(-1))
+      let survivorUpdates = 0;
+      const survivorEntity = rootEntity.createChild("survivor");
+      survivorEntity.addComponent(
+        class extends Script {
+          onUpdate(): void {
+            survivorUpdates++;
+          }
+        }
+      );
+
+      let victimAwake = 0;
+      let victimEnable = 0;
+      let victimDisable = 0;
+      let victimUpdate = 0;
+
+      let victimScript: Script;
+      let selfDestroyEnable = 0;
+      let selfDestroyUpdate = 0;
+
+      const parent = new Entity(engine, "parent");
+      parent.addComponent(
+        class extends Script {
+          onAwake(): void {
+            victimScript.destroy();
+          }
+        }
+      );
+      const child = parent.createChild("child");
+      victimScript = child.addComponent(
+        class extends Script {
+          onAwake(): void {
+            victimAwake++;
+          }
+          onEnable(): void {
+            victimEnable++;
+          }
+          onDisable(): void {
+            victimDisable++;
+          }
+          onUpdate(): void {
+            victimUpdate++;
+          }
+        }
+      );
+      child.addComponent(
+        class extends Script {
+          onAwake(): void {
+            this.destroy();
+          }
+          onEnable(): void {
+            selfDestroyEnable++;
+          }
+          onUpdate(): void {
+            selfDestroyUpdate++;
+          }
+        }
+      );
+
+      // Attach subtree to active scene -> triggers activation loop
+      rootEntity.addChild(parent);
+
+      expect(victimScript.destroyed).to.eq(true);
+      expect(victimAwake).to.eq(0);
+      expect(victimEnable).to.eq(0);
+      expect(victimDisable).to.eq(0);
+      expect(selfDestroyEnable).to.eq(0);
+
+      engine.update();
+      engine.update();
+
+      // Victim and self-destroyed scripts must never update; live survivor must keep updating
+      expect(victimUpdate).to.eq(0);
+      expect(selfDestroyUpdate).to.eq(0);
+      expect(survivorUpdates).to.eq(2);
+
+      engine.destroy();
+    });
   });
 });
