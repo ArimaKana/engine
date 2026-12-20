@@ -1,6 +1,6 @@
 import { Camera, ModelMesh, ParticleRenderer, ParticleRenderMode, Scene } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 describe("ParticleRenderer", () => {
   let engine: WebGLEngine;
@@ -88,5 +88,90 @@ describe("ParticleRenderer", () => {
 
     mesh.destroy(true);
     expect(mesh.refCount).to.eq(0);
+  });
+
+  it("linearizes wrapped ring buffer cleanly when shrinking maxParticles", () => {
+    const entity = scene.createRootEntity("ShrinkParticles");
+    const renderer = entity.addComponent(ParticleRenderer);
+    const generator = renderer.generator;
+    generator.main.maxParticles = 255; // _maxParticleBuffer = 256
+    generator.emission.rateOverTime.constant = 0;
+
+    // Expand buffer to capacity 256
+    // @ts-ignore
+    generator._resizeInstanceBuffer(true, 256 - generator._currentParticleCount);
+    // @ts-ignore
+    expect(generator._currentParticleCount).to.eq(256);
+
+    // Populate wrapped ring: [240..255] (16 particles) + [0..9] (10 particles) = 26 particles
+    // Set large startLifetime (offset 3) and time 0 (offset 7) so particles remain active during _update
+    // @ts-ignore
+    const vertices: Float32Array = generator._instanceVertices;
+    const stride = vertices.length / 256;
+    for (let slot = 240; slot < 256; slot++) {
+      vertices[slot * stride] = slot;
+      vertices[slot * stride + 3] = 100;
+      vertices[slot * stride + 7] = 0;
+    }
+    for (let slot = 0; slot < 10; slot++) {
+      vertices[slot * stride] = slot;
+      vertices[slot * stride + 3] = 100;
+      vertices[slot * stride + 7] = 0;
+    }
+    // @ts-ignore
+    generator._firstRetiredElement = 240;
+    // @ts-ignore
+    generator._firstActiveElement = 245;
+    // @ts-ignore
+    generator._firstNewElement = 5;
+    // @ts-ignore
+    generator._firstFreeElement = 10;
+
+    // Reduce maxParticles so buffer shrinks from 256 -> 129
+    generator.main.maxParticles = 128;
+    expect(() => {
+      // @ts-ignore
+      generator._update(0.016);
+    }).not.toThrow();
+
+    // @ts-ignore
+    expect(generator._currentParticleCount).to.eq(129);
+    // @ts-ignore
+    expect(generator._firstRetiredElement).to.eq(0);
+    // @ts-ignore
+    expect(generator._firstActiveElement).to.eq(5);
+    // @ts-ignore
+    expect(generator._firstNewElement).to.eq(26);
+    // @ts-ignore
+    expect(generator._firstFreeElement).to.eq(26);
+
+    // Verify both tail [240..255] and head [0..9] particle data were preserved in order
+    // @ts-ignore
+    const shrunkVertices: Float32Array = generator._instanceVertices;
+    expect(shrunkVertices[0 * stride]).to.eq(240);
+    expect(shrunkVertices[15 * stride]).to.eq(255);
+    expect(shrunkVertices[16 * stride]).to.eq(0);
+    expect(shrunkVertices[25 * stride]).to.eq(9);
+
+    entity.destroy();
+  });
+
+  it("restores shared billboard indexBuffer content on WebGL context restore", () => {
+    // Ensure ParticleBufferUtils has been instantiated
+    const entity = scene.createRootEntity("RestorerParticles");
+    entity.addComponent(ParticleRenderer);
+    // @ts-ignore
+    const bufferUtils = engine._particleBufferUtils;
+    const indexBuffer = bufferUtils.billboardIndexBufferBinding.buffer;
+    const setDataSpy = vi.spyOn(indexBuffer, "setData");
+
+    // @ts-ignore
+    const restorer = engine.resourceManager._contentRestorerPool[indexBuffer.instanceId];
+    expect(restorer).not.to.be.undefined;
+    restorer.restoreContent();
+    expect(setDataSpy).toHaveBeenCalledOnce();
+    setDataSpy.mockRestore();
+
+    entity.destroy();
   });
 });

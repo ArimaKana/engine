@@ -464,34 +464,55 @@ export class ParticleGenerator {
         this._firstActiveElement > firstFreeElement && (this._firstActiveElement += increaseCount);
         firstRetiredElement > firstFreeElement && (this._firstRetiredElement += increaseCount);
       } else {
-        let migrateCount: number, bufferOffset: number;
         if (firstRetiredElement <= firstFreeElement) {
-          migrateCount = firstFreeElement - firstRetiredElement;
-          bufferOffset = 0;
+          const migrateCount = firstFreeElement - firstRetiredElement;
+          if (migrateCount > 0) {
+            instanceVertices.set(
+              new Float32Array(
+                lastInstanceVertices.buffer,
+                firstRetiredElement * floatStride * 4,
+                migrateCount * floatStride
+              ),
+              0
+            );
+          }
 
-          // Maintain expanded pointers
+          // Maintain shrunken pointers
           this._firstFreeElement -= firstRetiredElement;
           this._firstNewElement -= firstRetiredElement;
           this._firstActiveElement -= firstRetiredElement;
           this._firstRetiredElement = 0;
         } else {
-          migrateCount = this._currentParticleCount - firstRetiredElement;
-          bufferOffset = firstFreeElement;
+          const tailCount = this._currentParticleCount - firstRetiredElement;
+          if (tailCount > 0) {
+            instanceVertices.set(
+              new Float32Array(
+                lastInstanceVertices.buffer,
+                firstRetiredElement * floatStride * 4,
+                tailCount * floatStride
+              ),
+              0
+            );
+          }
+          if (firstFreeElement > 0) {
+            instanceVertices.set(
+              new Float32Array(lastInstanceVertices.buffer, 0, firstFreeElement * floatStride),
+              tailCount * floatStride
+            );
+          }
 
-          // Maintain expanded pointers
-          this._firstNewElement > firstFreeElement && (this._firstNewElement -= firstFreeElement);
-          this._firstActiveElement > firstFreeElement && (this._firstActiveElement -= firstFreeElement);
-          firstRetiredElement > firstFreeElement && (this._firstRetiredElement -= firstFreeElement);
+          // Maintain linearized pointers
+          this._firstFreeElement = tailCount + firstFreeElement;
+          this._firstNewElement =
+            this._firstNewElement >= firstRetiredElement
+              ? this._firstNewElement - firstRetiredElement
+              : this._firstNewElement + tailCount;
+          this._firstActiveElement =
+            this._firstActiveElement >= firstRetiredElement
+              ? this._firstActiveElement - firstRetiredElement
+              : this._firstActiveElement + tailCount;
+          this._firstRetiredElement = 0;
         }
-
-        instanceVertices.set(
-          new Float32Array(
-            lastInstanceVertices.buffer,
-            firstRetiredElement * floatStride * 4,
-            migrateCount * floatStride
-          ),
-          bufferOffset * floatStride
-        );
       }
 
       this._instanceBufferResized = true;

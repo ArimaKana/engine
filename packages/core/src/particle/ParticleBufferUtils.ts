@@ -101,7 +101,7 @@ export class ParticleBufferUtils {
           super(indexBuffer);
         }
         restoreContent() {
-          indexData;
+          indexBuffer.setData(indexData);
         }
       })()
     );
