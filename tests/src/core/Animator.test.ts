@@ -1017,5 +1017,58 @@ describe("Animator test", function () {
 
   it("Clone", () => {
     expect(animator.entity.clone().getComponent(Animator).animatorController).to.eq(animator.animatorController);
-  })
+  });
+
+  it("unregisters AnimatorState clip-change listeners on reset and destroy", () => {
+    const controller = new AnimatorController(engine);
+    const layer = new AnimatorControllerLayer("base");
+    controller.addLayer(layer);
+    const state = layer.stateMachine.addState("idle");
+    const clip = new AnimationClip("idleClip");
+    const curve = new AnimationFloatCurve();
+    const k0 = new Keyframe<number>();
+    k0.time = 0;
+    k0.value = 0;
+    const k1 = new Keyframe<number>();
+    k1.time = 1;
+    k1.value = 1;
+    curve.addKey(k0);
+    curve.addKey(k1);
+    clip.addCurveBinding("", Transform, "position.x", curve);
+    state.clip = clip;
+
+    // @ts-ignore
+    const listenerCount = () => state._updateFlagManager._listeners.length;
+    expect(listenerCount()).to.eq(0);
+
+    const entity = new Entity(engine);
+    const anim = entity.addComponent(Animator);
+    anim.animatorController = controller;
+    anim.play("idle");
+    expect(listenerCount()).to.eq(1);
+
+    // Resetting (e.g. re-enable / controller reset) must not leak listeners
+    // @ts-ignore
+    anim._reset();
+    expect(listenerCount()).to.eq(0);
+
+    anim.play("idle");
+    expect(listenerCount()).to.eq(1);
+
+    // Destroying animator must remove listener from shared AnimatorState
+    anim.destroy();
+    expect(listenerCount()).to.eq(0);
+
+    // Subsequent clip changes on shared state must not invoke stale listeners or throw
+    const evt = new AnimationEvent();
+    evt.time = 0.5;
+    evt.functionName = "onEvt";
+    expect(() => {
+      clip.addEvent(evt);
+      state.clip = null;
+    }).not.toThrow();
+
+    entity.destroy();
+    controller.destroy();
+  });
 });

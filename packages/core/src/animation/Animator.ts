@@ -311,6 +311,7 @@ export class Animator extends Component {
    * @internal
    */
   _reset(): void {
+    this._clearAnimatorEventListeners();
     const { _curveOwnerPool: animationCurveOwners } = this;
     for (let instanceId in animationCurveOwners) {
       const propertyOwners = animationCurveOwners[instanceId];
@@ -324,6 +325,7 @@ export class Animator extends Component {
     this._curveOwnerPool = Object.create(null);
     this._parametersValueMap = Object.create(null);
     this._animationEventHandlerPool.clear();
+    this._controlledRenderers.length = 0;
 
     if (this._controllerUpdateFlag) {
       this._controllerUpdateFlag.flag = false;
@@ -343,10 +345,32 @@ export class Animator extends Component {
 
   protected override _onDestroy(): void {
     super._onDestroy();
+    this._clearAnimatorEventListeners();
+    this._animatorLayersData.length = 0;
+    this._curveOwnerPool = Object.create(null);
+    this._parametersValueMap = Object.create(null);
+    this._animationEventHandlerPool.clear();
+    this._controlledRenderers.length = 0;
     const controller = this._animatorController;
     if (controller) {
       this._addResourceReferCount(controller, -1);
       this._controllerUpdateFlag?.destroy();
+    }
+  }
+
+  private _clearAnimatorEventListeners(): void {
+    const layersData = this._animatorLayersData;
+    for (let i = 0, n = layersData.length; i < n; i++) {
+      const stateDataMap = layersData[i]?.animatorStateDataMap;
+      if (!stateDataMap) continue;
+      for (const stateName in stateDataMap) {
+        const stateData = stateDataMap[stateName];
+        if (stateData.state && stateData.clipChangedListener) {
+          stateData.state._updateFlagManager.removeListener(stateData.clipChangedListener);
+          stateData.state = null;
+          stateData.clipChangedListener = null;
+        }
+      }
     }
   }
 
@@ -472,10 +496,13 @@ export class Animator extends Component {
     const { eventHandlers } = animatorStateData;
 
     const clipChangedListener = () => {
+      eventHandlers.length = 0;
+      if (!state.clip) {
+        return;
+      }
       this._entity.getComponents(Script, scripts);
       const scriptCount = scripts.length;
       const { events } = state.clip;
-      eventHandlers.length = 0;
       for (let i = 0, n = events.length; i < n; i++) {
         const event = events[i];
         const eventHandler = eventHandlerPool.get();
@@ -493,6 +520,8 @@ export class Animator extends Component {
       }
     };
     clipChangedListener();
+    animatorStateData.state = state;
+    animatorStateData.clipChangedListener = clipChangedListener;
     state._updateFlagManager.addListener(clipChangedListener);
   }
 
