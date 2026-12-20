@@ -101,7 +101,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    * @param mipLevel - Set mip level the data want to write
    * @param faceIndex - Cube texture face
    */
-  activeRenderTarget(mipLevel: number, faceIndex?: TextureCubeFace): void {
+  activeRenderTarget(mipLevel: number = 0, faceIndex?: TextureCubeFace): void {
     // @todo: support MRT
     const { _gl: gl, _target: target } = this;
 
@@ -139,13 +139,16 @@ export class GLRenderTarget implements IPlatformRenderTarget {
           mipLevel
         );
       }
-    } else {
-      if (mipChanged) {
-        // @ts-ignore
-        const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl, this._isWebGL2);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
-        gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, target.width >> mipLevel, target.height >> mipLevel);
-      }
+    } else if (mipChanged && this._depthRenderBuffer) {
+      // @ts-ignore
+      const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl, this._isWebGL2);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
+      gl.renderbufferStorage(
+        gl.RENDERBUFFER,
+        internalFormat,
+        Math.max(1, target.width >> mipLevel),
+        Math.max(1, target.height >> mipLevel)
+      );
     }
 
     this._curMipLevel = mipLevel;
