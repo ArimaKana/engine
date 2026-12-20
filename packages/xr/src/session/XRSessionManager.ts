@@ -78,11 +78,17 @@ export class XRSessionManager {
     if (!platformSession) {
       throw new Error("Without session to run.");
     }
+    if (this._state === XRSessionState.Running) {
+      return;
+    }
+    const wasRunning = !engine.isPaused;
+    if (wasRunning) {
+      engine.pause();
+    }
     platformSession.start();
     this._setState(XRSessionState.Running);
     this._xrManager._onSessionStart();
-    if (!engine.isPaused) {
-      engine.pause();
+    if (wasRunning) {
       engine.resume();
     }
   }
@@ -98,13 +104,16 @@ export class XRSessionManager {
     if (this._state !== XRSessionState.Running) {
       throw new Error("Session is not running.");
     }
+    const wasRunning = !engine.isPaused;
+    if (wasRunning) {
+      engine.pause();
+    }
     rhi._mainFrameBuffer = null;
     rhi._mainFrameWidth = rhi._mainFrameHeight = 0;
     platformSession.stop();
     this._setState(XRSessionState.Paused);
     this._xrManager._onSessionStop();
-    if (!engine.isPaused) {
-      engine.pause();
+    if (wasRunning) {
       engine.resume();
     }
   }
@@ -208,14 +217,20 @@ export class XRSessionManager {
 
   private _onSessionExit() {
     const { _rhi: rhi, _platformSession: platformSession, _engine: engine } = this;
+    if (!platformSession) {
+      return;
+    }
+    const wasRunning = !engine.isPaused;
+    if (wasRunning) {
+      engine.pause();
+    }
     rhi._mainFrameBuffer = null;
     rhi._mainFrameWidth = rhi._mainFrameHeight = 0;
     platformSession.removeEventListener();
     this._platformSession = null;
     this._setState(XRSessionState.None);
     this._xrManager._onSessionExit();
-    if (!engine.isPaused) {
-      engine.pause();
+    if (wasRunning) {
       engine.resume();
     }
   }

@@ -20,7 +20,7 @@ export class WebXRDevice implements IXRDevice {
       }
       navigator.xr.isSessionSupported(parseXRMode(mode)).then((isSupported: boolean) => {
         isSupported ? resolve() : reject(new Error("The current context doesn't support WebXR."));
-      });
+      }, reject);
     });
   }
 
@@ -42,50 +42,50 @@ export class WebXRDevice implements IXRDevice {
     return platformFeatureConstructor ? new platformFeatureConstructor(...args) : null;
   }
 
-  requestSession(rhi: IHardwareRenderer, mode: XRSessionMode, platformFeatures: WebXRFeature[]): Promise<WebXRSession> {
-    return new Promise((resolve, reject) => {
-      const sessionMode = parseXRMode(mode);
-      const options: XRSessionInit = { requiredFeatures: ["local"], optionalFeatures: [] };
-      const promiseArr = [];
-      for (let i = 0, n = platformFeatures.length; i < n; i++) {
-        const promise = platformFeatures[i]._assembleOptions(options);
-        promise && promiseArr.push(promise);
+  async requestSession(
+    rhi: IHardwareRenderer,
+    mode: XRSessionMode,
+    platformFeatures: WebXRFeature[]
+  ): Promise<WebXRSession> {
+    const sessionMode = parseXRMode(mode);
+    const options: XRSessionInit = { requiredFeatures: ["local"], optionalFeatures: [] };
+    const promiseArr = [];
+    for (let i = 0, n = platformFeatures.length; i < n; i++) {
+      const promise = platformFeatures[i]._assembleOptions(options);
+      promise && promiseArr.push(promise);
+    }
+    await Promise.all(promiseArr);
+
+    const session = await navigator.xr.requestSession(sessionMode, options);
+    try {
+      const { gl } = rhi;
+      const attributes = gl.getContextAttributes();
+      if (!attributes) {
+        throw new Error("GetContextAttributes Error!");
       }
-      Promise.all(promiseArr).then(() => {
-        navigator.xr.requestSession(sessionMode, options).then((session) => {
-          const { gl } = rhi;
-          const attributes = gl.getContextAttributes();
-          if (!attributes) {
-            reject(Error("GetContextAttributes Error!"));
-          }
-          gl.makeXRCompatible().then(() => {
-            const scaleFactor = XRWebGLLayer.getNativeFramebufferScaleFactor(session);
-            let layer: XRWebGLLayer;
-            if (session.renderState.layers === undefined || !!!rhi.isWebGL2) {
-              const layerInit = {
-                antialias: session.renderState.layers === undefined ? attributes.antialias : true,
-                alpha: true,
-                depth: attributes.depth,
-                stencil: attributes.stencil,
-                framebufferScaleFactor: scaleFactor
-              };
-              layer = new XRWebGLLayer(session, gl, layerInit);
-              session.updateRenderState({
-                baseLayer: layer
-              });
-            } else {
-              layer = new XRWebGLLayer(session, gl);
-              session.updateRenderState({
-                layers: [layer]
-              });
-            }
-            session.requestReferenceSpace("local").then((referenceSpace: XRReferenceSpace) => {
-              resolve(new WebXRSession(session, layer, referenceSpace));
-            }, reject);
-          }, reject);
-        }, reject);
-      }, reject);
-    });
+      await gl.makeXRCompatible();
+      const scaleFactor = XRWebGLLayer.getNativeFramebufferScaleFactor(session);
+      const layerInit = {
+        antialias: attributes.antialias,
+        alpha: true,
+        depth: attributes.depth,
+        stencil: attributes.stencil,
+        framebufferScaleFactor: scaleFactor
+      };
+      const layer = new XRWebGLLayer(session, gl, layerInit);
+      session.updateRenderState({
+        baseLayer: layer
+      });
+      const referenceSpace = await session.requestReferenceSpace("local");
+      return new WebXRSession(session, layer, referenceSpace);
+    } catch (error) {
+      try {
+        await session.end();
+      } catch {
+        // Ignore cleanup errors when ending a failed session
+      }
+      throw error;
+    }
   }
 }
 

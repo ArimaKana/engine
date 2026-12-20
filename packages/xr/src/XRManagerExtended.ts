@@ -85,10 +85,16 @@ export class XRManagerExtended extends XRManager {
       sessionManager.isSupportedMode(sessionMode).then(() => {
         sessionManager._setState(XRSessionState.Initializing);
         // 2. Initialize session
-        sessionManager._initialize(sessionMode, this.features).then(() => {
-          autoRun && sessionManager.run();
-          resolve();
-        }, reject);
+        sessionManager._initialize(sessionMode, this.features).then(
+          () => {
+            autoRun && sessionManager.run();
+            resolve();
+          },
+          (error) => {
+            sessionManager._setState(XRSessionState.None);
+            reject(error);
+          }
+        );
       }, reject);
     });
   }
