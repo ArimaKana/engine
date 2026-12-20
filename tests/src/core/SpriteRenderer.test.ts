@@ -1578,6 +1578,85 @@ describe("SpriteRenderer", async () => {
     expect(spriteRenderer.bounds.min).to.deep.eq(new Vector3(-0.5, -1, 0));
     expect(spriteRenderer.bounds.max).to.deep.eq(new Vector3(0.5, 1, 0));
   });
+
+  it("TiledSpriteAssembler isolates per-renderer UVs and preserves SlicedSpriteAssembler shared indices on mode switch", () => {
+    const rootEntity = scene.getRootEntity();
+    const tex = new Texture2D(engine, 100, 100);
+
+    // 1. Cross-sprite UV isolation: spriteA has small 2x2 tiled grid (16 verts), spriteB has larger 5x5 tiled grid (100 verts),
+    //    and neighbor sits immediately after spriteA in the shared PrimitiveChunk.
+    const spriteA = new Sprite(engine, tex);
+    spriteA.border = new Vector4(0.4, 0.4, 0.4, 0.4); // fixedLR = 0.8, fixedTB = 0.8 -> Compressed 2x2 = 16 verts when size 0.5x0.5
+    const entityA = rootEntity.createChild("tiledA");
+    const rendererA = entityA.addComponent(SpriteRenderer);
+    rendererA.sprite = spriteA;
+    rendererA.drawMode = SpriteDrawMode.Tiled;
+    rendererA.width = 0.5;
+    rendererA.height = 0.5;
+    // Accessing bounds triggers updatePositions(A) without calling updateUVs(A)
+    expect(rendererA.bounds).not.to.be.undefined;
+
+    // Allocate neighbor right after A in the shared PrimitiveChunk
+    const neighborEntity = rootEntity.createChild("neighbor");
+    const neighbor = neighborEntity.addComponent(SpriteRenderer);
+    neighbor.sprite = new Sprite(engine, tex);
+    neighbor.color.set(0.25, 0.5, 0.75, 1);
+    expect(neighbor.bounds).not.to.be.undefined;
+    // @ts-ignore
+    const neighborChunk = neighbor._subChunk;
+    const neighborStart = neighborChunk.vertexArea.start;
+    const neighborSnapshot = Array.from(
+      neighborChunk.chunk.vertices.slice(neighborStart, neighborStart + neighborChunk.vertexArea.size)
+    );
+
+    // Now B computes a much larger tiled grid (overwriting shared static _posRow/_uvRow previously)
+    const spriteB = new Sprite(engine, tex);
+    spriteB.border = new Vector4(0.1, 0.1, 0.1, 0.1);
+    const entityB = rootEntity.createChild("tiledB");
+    const rendererB = entityB.addComponent(SpriteRenderer);
+    rendererB.sprite = spriteB;
+    rendererB.drawMode = SpriteDrawMode.Tiled;
+    rendererB.width = 4.0;
+    rendererB.height = 4.0;
+    expect(rendererB.bounds).not.to.be.undefined;
+
+    // Trigger UV update on A (simulating entering frustum or atlasRegion change)
+    // @ts-ignore
+    rendererA._assembler.updateUVs(rendererA);
+
+    // Neighbor vertices in shared chunk must be completely untouched
+    const neighborAfter = Array.from(
+      neighborChunk.chunk.vertices.slice(neighborStart, neighborStart + neighborChunk.vertexArea.size)
+    );
+    expect(neighborAfter).to.deep.eq(neighborSnapshot);
+
+    // 2. Switching from Sliced (16 verts) to 16-vertex Tiled must not mutate SlicedSpriteAssembler._rectangleTriangles
+    const slicedRefEntity = rootEntity.createChild("slicedRef");
+    const slicedRef = slicedRefEntity.addComponent(SpriteRenderer);
+    slicedRef.sprite = spriteA;
+    slicedRef.drawMode = SpriteDrawMode.Sliced;
+    // @ts-ignore
+    const originalSlicedIndices = Array.from(slicedRef._subChunk.indices);
+
+    const switcherEntity = rootEntity.createChild("switcher");
+    const switcher = switcherEntity.addComponent(SpriteRenderer);
+    switcher.sprite = spriteA;
+    switcher.drawMode = SpriteDrawMode.Sliced;
+    switcher.width = 0.5;
+    switcher.height = 0.5;
+    expect(switcher.bounds).not.to.be.undefined;
+
+    switcher.drawMode = SpriteDrawMode.Tiled;
+    expect(switcher.bounds).not.to.be.undefined;
+
+    // @ts-ignore
+    expect(Array.from(slicedRef._subChunk.indices)).to.deep.eq(originalSlicedIndices);
+    // @ts-ignore
+    expect(switcher._subChunk.indices).not.to.eq(slicedRef._subChunk.indices);
+    // 2x2 quads -> 4 quads * 6 indices = 24 indices (no 30 trailing sliced indices!)
+    // @ts-ignore
+    expect(switcher._subChunk.indices.length).to.eq(24);
+  });
 });
 
 /**

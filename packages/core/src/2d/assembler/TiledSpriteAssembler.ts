@@ -16,11 +16,12 @@ export class TiledSpriteAssembler {
   private static _posColumn = new DisorderedArray<number>();
   private static _uvRow = new DisorderedArray<number>();
   private static _uvColumn = new DisorderedArray<number>();
+  private static _tiledLayoutMap = new WeakMap<ISpriteRenderer, ITiledLayoutInfo>();
 
-  static resetData(renderer: ISpriteRenderer, vertexCount: number): void {
+  static resetData(renderer: ISpriteRenderer, vertexCount?: number): void {
+    const manager = renderer._getChunkManager();
+    const lastSubChunk = renderer._subChunk;
     if (vertexCount) {
-      const manager = renderer._getChunkManager();
-      const lastSubChunk = renderer._subChunk;
       const sizeChanged = lastSubChunk && lastSubChunk.vertexArea.size !== vertexCount * 9;
       sizeChanged && manager.freeSubChunk(lastSubChunk);
 
@@ -29,6 +30,8 @@ export class TiledSpriteAssembler {
         newSubChunk.indices = [];
         renderer._subChunk = newSubChunk;
       }
+    } else if (lastSubChunk) {
+      lastSubChunk.indices = [];
     }
   }
 
@@ -117,6 +120,7 @@ export class TiledSpriteAssembler {
         o += 36;
       }
     }
+    indices.length = trianglesOffset;
 
     // @ts-ignore
     const bounds = renderer._bounds;
@@ -126,9 +130,14 @@ export class TiledSpriteAssembler {
   }
 
   static updateUVs(renderer: ISpriteRenderer): void {
-    const { _posRow: posRow, _posColumn: posColumn, _uvRow: uvRow, _uvColumn: uvColumn } = TiledSpriteAssembler;
-    const rowLength = posRow.length - 1;
-    const columnLength = posColumn.length - 1;
+    const layoutInfo = TiledSpriteAssembler._tiledLayoutMap.get(renderer);
+    if (!layoutInfo || !renderer._subChunk) {
+      return;
+    }
+    const { _uvRow: uvRow, _uvColumn: uvColumn } = TiledSpriteAssembler;
+    TiledSpriteAssembler._populateUVs(renderer, layoutInfo, uvRow, uvColumn);
+    const rowLength = uvRow.length >> 1;
+    const columnLength = uvColumn.length >> 1;
     const subChunk = renderer._subChunk;
     const vertices = subChunk.chunk.vertices;
     for (let j = 0, o = subChunk.vertexArea.start + 3; j < columnLength; j++) {
@@ -242,7 +251,31 @@ export class TiledSpriteAssembler {
     rPos.length = cPos.length = rUV.length = cUV.length = 0;
     const vertexCount = rBlocksCount * cBlocksCount * 4;
     const maxVertexCount = renderer._getChunkManager().maxVertexCount;
+    let layoutInfo = TiledSpriteAssembler._tiledLayoutMap.get(renderer);
+    if (!layoutInfo) {
+      layoutInfo = {
+        rType,
+        rBlocksCount,
+        rTiledCount,
+        cType,
+        cBlocksCount,
+        cTiledCount,
+        isAdaptive,
+        isExceeded: false
+      };
+      TiledSpriteAssembler._tiledLayoutMap.set(renderer, layoutInfo);
+    } else {
+      layoutInfo.rType = rType;
+      layoutInfo.rBlocksCount = rBlocksCount;
+      layoutInfo.rTiledCount = rTiledCount;
+      layoutInfo.cType = cType;
+      layoutInfo.cBlocksCount = cBlocksCount;
+      layoutInfo.cTiledCount = cTiledCount;
+      layoutInfo.isAdaptive = isAdaptive;
+    }
+
     if (vertexCount > maxVertexCount) {
+      layoutInfo.isExceeded = true;
       rPos.add(width * left), rPos.add(width * right);
       cPos.add(height * bottom), cPos.add(height * top);
       rUV.add(spriteUV0.x), rUV.add(spriteUV3.x);
@@ -250,32 +283,25 @@ export class TiledSpriteAssembler {
       Logger.warn(`The number of vertices exceeds the upper limit(${maxVertexCount}).`);
       return 4;
     }
+    layoutInfo.isExceeded = false;
 
     switch (rType) {
       case TiledType.Compressed:
         const scale = width / fixedLR;
         rPos.add(expectWidth * left * scale), rPos.add(fixedL * scale);
         rPos.add(width - expectWidth * (1 - right) * scale);
-        rUV.add(spriteUV0.x), rUV.add(spriteUV1.x), rUV.add(spriteUV2.x), rUV.add(spriteUV3.x);
         break;
       case TiledType.WithoutTiled:
         rPos.add(expectWidth * left), rPos.add(fixedL), rPos.add(width - fixedR);
         rPos.add(width - expectWidth * (1 - right));
-        rUV.add(spriteUV0.x), rUV.add(spriteUV1.x), rUV.add(NaN), rUV.add(NaN);
-        rUV.add(spriteUV2.x), rUV.add(spriteUV3.x);
         break;
       case TiledType.WithTiled:
-        const uv1 = spriteUV1.x;
-        const uv2 = spriteUV2.x;
         const repeatWidth = (width - fixedLR) / rTiledCount;
         rPos.add(expectWidth * left), rPos.add(fixedL);
-        rUV.add(spriteUV0.x), rUV.add(uv1), rUV.add(uv1);
         for (let i = 1, l = rBlocksCount - 2; i < l; i++) {
-          rPos.add(fixedL + i * repeatWidth), rUV.add(uv2), rUV.add(uv1);
+          rPos.add(fixedL + i * repeatWidth);
         }
         rPos.add(width - fixedR), rPos.add(width - expectWidth * (1 - right));
-        isAdaptive ? rUV.add(uv2) : rUV.add((rTiledCount - (Math.ceil(rTiledCount) - 1)) * (uv2 - uv1) + uv1);
-        rUV.add(uv2), rUV.add(spriteUV3.x);
         break;
       default:
         break;
@@ -286,32 +312,97 @@ export class TiledSpriteAssembler {
         const scale = height / fixedTB;
         cPos.add(expectHeight * bottom * scale), cPos.add(fixedB * scale);
         cPos.add(height - expectHeight * (1 - top) * scale);
-        cUV.add(spriteUV0.y), cUV.add(spriteUV1.y), cUV.add(spriteUV2.y), cUV.add(spriteUV3.y);
         break;
       case TiledType.WithoutTiled:
         cPos.add(expectHeight * bottom), cPos.add(fixedB), cPos.add(height - fixedT);
         cPos.add(height - expectHeight * (1 - top));
+        break;
+      case TiledType.WithTiled:
+        const repeatHeight = (height - fixedTB) / cTiledCount;
+        cPos.add(expectHeight * bottom), cPos.add(fixedB);
+        for (let i = 1, l = cBlocksCount - 2; i < l; i++) {
+          cPos.add(fixedB + i * repeatHeight);
+        }
+        cPos.add(height - fixedT), cPos.add(height - expectHeight * (1 - top));
+        break;
+      default:
+        break;
+    }
+
+    TiledSpriteAssembler._populateUVs(renderer, layoutInfo, rUV, cUV);
+    return vertexCount;
+  }
+
+  private static _populateUVs(
+    renderer: ISpriteRenderer,
+    layoutInfo: ITiledLayoutInfo,
+    rUV: DisorderedArray<number>,
+    cUV: DisorderedArray<number>
+  ): void {
+    rUV.length = cUV.length = 0;
+    const [spriteUV0, spriteUV1, spriteUV2, spriteUV3] = renderer.sprite._getUVs();
+    if (layoutInfo.isExceeded) {
+      rUV.add(spriteUV0.x), rUV.add(spriteUV3.x);
+      cUV.add(spriteUV0.y), cUV.add(spriteUV3.y);
+      return;
+    }
+
+    const { rType, rBlocksCount, rTiledCount, cType, cBlocksCount, cTiledCount, isAdaptive } = layoutInfo;
+    switch (rType) {
+      case TiledType.Compressed:
+        rUV.add(spriteUV0.x), rUV.add(spriteUV1.x), rUV.add(spriteUV2.x), rUV.add(spriteUV3.x);
+        break;
+      case TiledType.WithoutTiled:
+        rUV.add(spriteUV0.x), rUV.add(spriteUV1.x), rUV.add(NaN), rUV.add(NaN);
+        rUV.add(spriteUV2.x), rUV.add(spriteUV3.x);
+        break;
+      case TiledType.WithTiled:
+        const uv1 = spriteUV1.x;
+        const uv2 = spriteUV2.x;
+        rUV.add(spriteUV0.x), rUV.add(uv1), rUV.add(uv1);
+        for (let i = 1, l = rBlocksCount - 2; i < l; i++) {
+          rUV.add(uv2), rUV.add(uv1);
+        }
+        isAdaptive ? rUV.add(uv2) : rUV.add((rTiledCount - (Math.ceil(rTiledCount) - 1)) * (uv2 - uv1) + uv1);
+        rUV.add(uv2), rUV.add(spriteUV3.x);
+        break;
+      default:
+        break;
+    }
+
+    switch (cType) {
+      case TiledType.Compressed:
+        cUV.add(spriteUV0.y), cUV.add(spriteUV1.y), cUV.add(spriteUV2.y), cUV.add(spriteUV3.y);
+        break;
+      case TiledType.WithoutTiled:
         cUV.add(spriteUV0.y), cUV.add(spriteUV1.y), cUV.add(NaN), cUV.add(NaN);
         cUV.add(spriteUV2.y), cUV.add(spriteUV3.y);
         break;
       case TiledType.WithTiled:
         const uv1 = spriteUV1.y;
         const uv2 = spriteUV2.y;
-        const repeatHeight = (height - fixedTB) / cTiledCount;
-        cPos.add(expectHeight * bottom), cPos.add(fixedB);
         cUV.add(spriteUV0.y), cUV.add(uv1), cUV.add(uv1);
         for (let i = 1, l = cBlocksCount - 2; i < l; i++) {
-          cPos.add(fixedB + i * repeatHeight), cUV.add(uv2), cUV.add(uv1);
+          cUV.add(uv2), cUV.add(uv1);
         }
-        cPos.add(height - fixedT), cPos.add(height - expectHeight * (1 - top));
         isAdaptive ? cUV.add(uv2) : cUV.add((cTiledCount - (Math.ceil(cTiledCount) - 1)) * (uv2 - uv1) + uv1);
         cUV.add(uv2), cUV.add(spriteUV3.y);
         break;
       default:
         break;
     }
-    return vertexCount;
   }
+}
+
+interface ITiledLayoutInfo {
+  rType: TiledType;
+  rBlocksCount: number;
+  rTiledCount: number;
+  cType: TiledType;
+  cBlocksCount: number;
+  cTiledCount: number;
+  isAdaptive: boolean;
+  isExceeded: boolean;
 }
 
 enum TiledType {
