@@ -97,6 +97,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   _enableGlobalDepthBias: boolean = false;
   /** @internal */
   _currentBindShaderProgram: any;
+  /** @internal Nested mask queues share the surrounding queue's state. */
+  _renderQueueDepth = 0;
+  private _boundVertexArray: WebGLVertexArrayObject = null;
 
   private _options: WebGLGraphicDeviceOptions;
   private _webGLOptions: WebGLContextAttributes;
@@ -354,6 +357,24 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     gl.clear(clearFlag);
   }
 
+  /** @internal */
+  _beginRenderQueue(): void {
+    if (this._isWebGL2) ++this._renderQueueDepth;
+  }
+
+  /** @internal */
+  _endRenderQueue(): void {
+    if (this._isWebGL2 && --this._renderQueueDepth === 0) this._bindVertexArray(null);
+  }
+
+  /** @internal Only cache VAOs between draws in the same WebGL 2 queue. */
+  _bindVertexArray(vao: WebGLVertexArrayObject | null): void {
+    if (vao !== this._boundVertexArray) {
+      this._gl.bindVertexArray(vao);
+      this._boundVertexArray = vao;
+    }
+  }
+
   drawPrimitive(primitive: GLPrimitive, subPrimitive: SubMesh, shaderProgram: IPlatformShaderProgram) {
     // todo: VAO not support morph animation
     if (primitive) {
@@ -551,6 +572,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   resetState(): void {
+    this._bindVertexArray(null);
     this._readFrameBuffer = null;
     this._enableGlobalDepthBias = false;
     this._currentBindShaderProgram = null;
@@ -583,6 +605,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   destroy(): void {
+    this._bindVertexArray(null);
     const webCanvas = this._webCanvas;
     webCanvas.removeEventListener("webglcontextcreationerror", this._onContextCreationError, false);
     webCanvas.removeEventListener("webglcontextlost", this._onWebGLContextLost, false);

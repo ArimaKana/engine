@@ -3,6 +3,7 @@ import { WebGLGraphicDevice } from "./WebGLGraphicDevice";
 import { WebGLExtension } from "./type";
 
 export class GLBuffer implements IPlatformBuffer {
+  private readonly _rhi: WebGLGraphicDevice;
   private _gl: (WebGLRenderingContext & WebGLExtension) | WebGL2RenderingContext;
   private _glBindTarget: number;
   private _glBufferUsage: number;
@@ -21,6 +22,7 @@ export class GLBuffer implements IPlatformBuffer {
     const glBufferUsage = this._getGLBufferUsage(gl, bufferUsage);
     const glBindTarget = type === BufferBindFlag.VertexBuffer ? gl.ARRAY_BUFFER : gl.ELEMENT_ARRAY_BUFFER;
 
+    this._rhi = rhi;
     this._gl = gl;
     this._glBuffer = glBuffer;
     this._glBufferUsage = glBufferUsage;
@@ -38,6 +40,9 @@ export class GLBuffer implements IPlatformBuffer {
   }
 
   bind(): void {
+    // ELEMENT_ARRAY_BUFFER is stored on the VAO. Uploads and readbacks must
+    // never replace the previous draw's index buffer.
+    if (this._glBindTarget === this._gl.ELEMENT_ARRAY_BUFFER) this._rhi._bindVertexArray(null);
     this._gl.bindBuffer(this._glBindTarget, this._glBuffer);
   }
 

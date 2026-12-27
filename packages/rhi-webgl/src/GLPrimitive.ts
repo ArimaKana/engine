@@ -16,6 +16,7 @@ import { WebGLExtension } from "./type";
 export class GLPrimitive implements IPlatformPrimitive {
   private _attribLocArray: number[] = [];
   private readonly _primitive: Primitive;
+  private readonly _rhi: WebGLGraphicDevice;
   private readonly _canUseInstancedArrays: boolean;
 
   private _gl: (WebGLRenderingContext & WebGLExtension) | WebGL2RenderingContext;
@@ -23,6 +24,7 @@ export class GLPrimitive implements IPlatformPrimitive {
   private readonly _isSupportVAO: boolean;
 
   constructor(rhi: WebGLGraphicDevice, primitive: Primitive) {
+    this._rhi = rhi;
     this._primitive = primitive;
     this._canUseInstancedArrays = rhi.canIUse(GLCapabilityType.instancedArrays);
     this._isSupportVAO = rhi.canIUse(GLCapabilityType.vertexArrayObject);
@@ -45,8 +47,9 @@ export class GLPrimitive implements IPlatformPrimitive {
         this._registerVAO(shaderProgram);
       }
       const vao = this._vaoMap.get(shaderProgram.id);
-      gl.bindVertexArray(vao);
+      this._rhi._bindVertexArray(vao);
     } else {
+      this._rhi._bindVertexArray(null);
       this._bindBufferAndAttrib(shaderProgram);
     }
 
@@ -85,9 +88,9 @@ export class GLPrimitive implements IPlatformPrimitive {
       }
     }
 
-    // Unbind
+    // Outside a WebGL 2 render queue the caller still gets the default VAO back.
     if (useVao) {
-      gl.bindVertexArray(null);
+      if (!this._rhi._renderQueueDepth) this._rhi._bindVertexArray(null);
     } else {
       this._disableAttrib();
     }
@@ -153,7 +156,7 @@ export class GLPrimitive implements IPlatformPrimitive {
     const vao = gl.createVertexArray();
 
     /** register VAO */
-    gl.bindVertexArray(vao);
+    this._rhi._bindVertexArray(vao);
 
     const { indexBufferBinding } = this._primitive;
     if (indexBufferBinding) {
@@ -162,7 +165,7 @@ export class GLPrimitive implements IPlatformPrimitive {
     this._bindBufferAndAttrib(shaderProgram);
 
     /** unbind */
-    gl.bindVertexArray(null);
+    this._rhi._bindVertexArray(null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this._disableAttrib();
 
@@ -171,6 +174,7 @@ export class GLPrimitive implements IPlatformPrimitive {
 
   private _clearVAO(): void {
     const gl = this._gl;
+    this._rhi._bindVertexArray(null);
     this._vaoMap.forEach((vao) => {
       gl.deleteVertexArray(vao);
     });

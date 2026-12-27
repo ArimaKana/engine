@@ -49,12 +49,19 @@ export class RenderQueue {
     pipelineStageTagValue: string,
     maskType: RenderQueueMaskType = RenderQueueMaskType.No
   ): void {
+    if (!this.batchedSubElements.length) return;
+    const device = context.camera.engine._hardwareRenderer;
+    device._beginRenderQueue?.();
+    try {
+      this._draw(context, pipelineStageTagValue, maskType);
+    } finally {
+      device._endRenderQueue?.();
+    }
+  }
+
+  private _draw(context: RenderContext, pipelineStageTagValue: string, maskType: RenderQueueMaskType): void {
     const batchedSubElements = this.batchedSubElements;
     const length = batchedSubElements.length;
-    if (length === 0) {
-      return;
-    }
-
     const { engine, scene, instanceId: cameraId, shaderData: cameraData } = context.camera;
     const { instanceId: sceneId, shaderData: sceneData, _maskManager: maskManager } = scene;
     const renderCount = engine._renderCount;
