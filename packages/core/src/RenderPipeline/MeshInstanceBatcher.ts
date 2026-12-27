@@ -2,10 +2,12 @@ import { Matrix } from "@galacean/engine-math";
 import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
 import { SubMesh } from "../graphic/SubMesh";
 import { MeshRenderer } from "../mesh/MeshRenderer";
+import { SkinnedMeshRenderer } from "../mesh/SkinnedMeshRenderer";
 import { Shader } from "../shader/Shader";
 import { ShaderData } from "../shader/ShaderData";
 import { ShaderMacro } from "../shader/ShaderMacro";
 import { ShaderProperty } from "../shader/ShaderProperty";
+import { CompareFunction } from "../shader/enums/CompareFunction";
 import { ShaderDataGroup } from "../shader/enums/ShaderDataGroup";
 import { RenderState } from "../shader/state/RenderState";
 import { RenderContext } from "./RenderContext";
@@ -15,11 +17,13 @@ import { SubRenderElement } from "./SubRenderElement";
 export class MeshInstanceBatcher {
   // Keep in sync with the two uniform arrays in common_vert.glsl.
   private static readonly _capacity = 12;
+  private static readonly _barrier = -3;
   private readonly _shadowMacro = ShaderMacro.getByName("RENDERER_SHADOW_INSTANCES");
   private readonly _forwardMacro = ShaderMacro.getByName("RENDERER_FORWARD_INSTANCES");
   private readonly _property = ShaderProperty.getByName("element_InstanceMatrices");
   private readonly _heads = new Map<SubMesh, number>();
   private readonly _next: number[] = [];
+  private readonly _shadowOrder: number[] = [];
   private readonly _scratch = new Matrix();
   private readonly _data = new Float32Array(MeshInstanceBatcher._capacity * 64);
   private readonly _views: Float32Array[] = [];
@@ -31,16 +35,18 @@ export class MeshInstanceBatcher {
   }
 
   // Index chains avoid retaining per-frame renderers or allocating a list per mesh.
-  prepare(elements: SubRenderElement[], shadow: boolean): void {
+  prepare(elements: SubRenderElement[], shadow: boolean): number[] | undefined {
     this._shadow = shadow;
     const { _heads: heads, _next: next } = this;
     const pbr = Shader.find("pbr");
     for (let i = elements.length - 1; i >= 0; --i) {
       const item = elements[i];
       const { component, primitive, material, subPrimitive } = item;
+      const prototype = Object.getPrototypeOf(component);
+      const skinned = shadow && prototype === SkinnedMeshRenderer.prototype;
       next[i] = -1;
       if (
-        Object.getPrototypeOf(component) !== MeshRenderer.prototype ||
+        (!skinned && prototype !== MeshRenderer.prototype) ||
         item.batched ||
         item.shaderData ||
         primitive.instanceCount ||
@@ -49,13 +55,28 @@ export class MeshInstanceBatcher {
         item.shaderPasses !== pbr.subShaders[0].passes ||
         material.renderStates.some(MeshInstanceBatcher._hasSideEffects)
       ) {
+        next[i] = MeshInstanceBatcher._barrier;
+        if (shadow && heads.size) heads.clear();
         continue;
       }
-      const j = heads.get(subPrimitive);
-      heads.set(subPrimitive, i);
-      // Crossing a forward draw can change equal-depth pixels. Only depth-only
-      // shadows may group non-adjacent meshes.
-      if (j === undefined || (!shadow && j !== i + 1)) continue;
+      // Depth-only skinned meshes keep their own joint data and draw calls,
+      // but do not break up an otherwise compatible static shadow batch.
+      if (skinned) continue;
+      let j: number;
+      if (shadow) {
+        j = heads.get(subPrimitive);
+        heads.set(subPrimitive, i);
+        if (j === undefined) continue;
+      } else {
+        // Forward draws must stay adjacent to preserve equal-depth colors.
+        j = i + 1;
+        if (
+          j === elements.length ||
+          next[j] === MeshInstanceBatcher._barrier ||
+          elements[j].subPrimitive !== subPrimitive
+        )
+          continue;
+      }
       const other = elements[j];
       const b = other.component;
       if (
@@ -73,11 +94,53 @@ export class MeshInstanceBatcher {
       while (n > 0 && aMacros._mask[n - 1] === bMacros._mask[n - 1]) --n;
       if (n === 0) next[i] = j;
     }
-    heads.clear();
+    if (shadow) {
+      heads.clear();
+      return this._orderShadowDraws(elements);
+    }
+  }
+
+  // Group the instanced and single shader variants in each depth-only run.
+  // Keep chain heads before their followers, even when a batch exceeds capacity
+  // or the driver falls back to the single-mesh shader.
+  private _orderShadowDraws(elements: SubRenderElement[]): number[] {
+    const { _next: next, _shadowOrder: order } = this;
+    const length = elements.length;
+    let start = 0;
+    while (start < length) {
+      if (next[start] === MeshInstanceBatcher._barrier) {
+        order[start] = start;
+        ++start;
+        continue;
+      }
+      const priority = elements[start].component.priority;
+      let end = start;
+      let out = start;
+      do {
+        if (next[end] >= 0) order[out++] = end;
+        ++end;
+      } while (
+        end < length &&
+        next[end] !== MeshInstanceBatcher._barrier &&
+        elements[end].component.priority === priority
+      );
+      for (let i = start; i < end; ++i) {
+        if (next[i] < 0) order[out++] = i;
+      }
+      start = end;
+    }
+    return order;
   }
 
   private static _hasSideEffects(state: RenderState): boolean {
-    return state.stencilState.enabled || state.blendState.targetBlendState.enabled;
+    const depth = state.depthState;
+    return (
+      state.stencilState.enabled ||
+      state.blendState.targetBlendState.enabled ||
+      !depth.enabled ||
+      !depth.writeEnabled ||
+      (depth.compareFunction !== CompareFunction.Less && depth.compareFunction !== CompareFunction.LessEqual)
+    );
   }
 
   consumed(i: number): boolean {

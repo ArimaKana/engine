@@ -69,6 +69,7 @@ export class RenderQueue {
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
     let instances: MeshInstanceBatcher;
+    let order: number[];
     if (
       context.camera.enableMeshInstancing &&
       rhi.isWebGL2 &&
@@ -78,10 +79,11 @@ export class RenderQueue {
       (pipelineStageTagValue === PipelineStage.ShadowCaster || pipelineStageTagValue === PipelineStage.Forward)
     ) {
       instances = this._instances ||= new MeshInstanceBatcher();
-      instances.prepare(batchedSubElements, pipelineStageTagValue === PipelineStage.ShadowCaster);
+      order = instances.prepare(batchedSubElements, pipelineStageTagValue === PipelineStage.ShadowCaster);
     }
 
-    for (let i = 0; i < length; i++) {
+    for (let draw = 0; draw < length; draw++) {
+      const i = order ? order[draw] : draw;
       if (instances?.consumed(i)) continue;
       const subElement = batchedSubElements[i];
       const { component: renderer, batched, material } = subElement;
