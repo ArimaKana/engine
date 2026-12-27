@@ -26,6 +26,8 @@ export class RenderContext {
   private _projectionParams: Vector4 = new Vector4();
 
   camera: Camera;
+  /** True only while collecting shadow casters. */
+  collectingShadowCasters = false;
   virtualCamera: VirtualCamera;
 
   replacementShader: Shader;

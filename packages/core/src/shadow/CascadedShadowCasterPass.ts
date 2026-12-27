@@ -233,8 +233,13 @@ export class CascadedShadowCasterPass extends PipelinePass {
       alphaTestQueue.clear();
       const renderers = componentsManager._renderers;
       const elements = renderers._elements;
-      for (let k = renderers.length - 1; k >= 0; --k) {
-        ShadowUtils.shadowCullFrustum(context, light, elements[k], shadowSliceData);
+      context.collectingShadowCasters = true;
+      try {
+        for (let k = renderers.length - 1; k >= 0; --k) {
+          ShadowUtils.shadowCullFrustum(context, light, elements[k], shadowSliceData);
+        }
+      } finally {
+        context.collectingShadowCasters = false;
       }
 
       if (opaqueQueue.elements.length || alphaTestQueue.elements.length) {
