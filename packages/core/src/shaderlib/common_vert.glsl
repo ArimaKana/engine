@@ -42,6 +42,17 @@ attribute vec3 POSITION;
 
 
 #include <transform_declare>
+#ifdef RENDERER_SHADOW_INSTANCES
+    uniform mat4 element_InstanceMatrices[24];
+    #define renderer_ModelMat element_InstanceMatrices[gl_InstanceID * 2]
+    #define renderer_NormalMat element_InstanceMatrices[gl_InstanceID * 2 + 1]
+#elif defined(RENDERER_FORWARD_INSTANCES)
+    uniform mat4 element_InstanceMatrices[48];
+    #define renderer_ModelMat element_InstanceMatrices[gl_InstanceID * 4]
+    #define renderer_NormalMat element_InstanceMatrices[gl_InstanceID * 4 + 1]
+    #define renderer_MVMat element_InstanceMatrices[gl_InstanceID * 4 + 2]
+    #define renderer_MVPMat element_InstanceMatrices[gl_InstanceID * 4 + 3]
+#endif
 #include <camera_declare>
 
 uniform vec4 material_TilingOffset;

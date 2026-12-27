@@ -69,6 +69,9 @@ export class Camera extends Component {
    */
   cullingMask: Layer = Layer.Everything;
 
+  /** Group compatible opaque PBR meshes on WebGL 2. Forward drawing preserves queue order. */
+  enableMeshInstancing: boolean = false;
+
   /**
    * Determines which PostProcess to use.
    */

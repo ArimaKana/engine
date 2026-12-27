@@ -4,6 +4,8 @@ import { Utils } from "../Utils";
 import { RenderQueueType, Shader } from "../shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
+import { MeshInstanceBatcher } from "./MeshInstanceBatcher";
+import { PipelineStage } from "./enums/PipelineStage";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
 import { SubRenderElement } from "./SubRenderElement";
@@ -13,6 +15,7 @@ import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
  * @internal
  */
 export class RenderQueue {
+  private _instances: MeshInstanceBatcher;
   static compareForOpaque(a: RenderElement, b: RenderElement): number {
     return a.priority - b.priority || a.distanceForSort - b.distanceForSort;
   }
@@ -57,8 +60,21 @@ export class RenderQueue {
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
+    let instances: MeshInstanceBatcher;
+    if (
+      context.camera.enableMeshInstancing &&
+      rhi.isWebGL2 &&
+      !context.replacementShader &&
+      renderQueueType === RenderQueueType.Opaque &&
+      maskType === RenderQueueMaskType.No &&
+      (pipelineStageTagValue === PipelineStage.ShadowCaster || pipelineStageTagValue === PipelineStage.Forward)
+    ) {
+      instances = this._instances ||= new MeshInstanceBatcher();
+      instances.prepare(batchedSubElements, pipelineStageTagValue === PipelineStage.ShadowCaster);
+    }
 
     for (let i = 0; i < length; i++) {
+      if (instances?.consumed(i)) continue;
       const subElement = batchedSubElements[i];
       const { component: renderer, batched, material } = subElement;
 
@@ -93,7 +109,8 @@ export class RenderQueue {
       }
 
       const compileMacros = Shader._compileMacros;
-      const { primitive, shaderPasses, shaderData: renderElementShaderData } = subElement;
+      const { primitive, shaderPasses } = subElement;
+      let renderElementShaderData = subElement.shaderData;
       const { shaderData: rendererData, instanceId: rendererId } = renderer;
       const { shaderData: materialData, instanceId: materialId, renderStates } = material;
 
@@ -126,9 +143,22 @@ export class RenderQueue {
           }
         }
 
-        const program = shaderPass._getShaderProgram(engine, compileMacros);
+        let instanced = instances?.canDraw(i);
+        if (instanced) compileMacros.enable(instances.macro);
+        let program = shaderPass._getShaderProgram(engine, compileMacros);
+        // A device that cannot link the uniform array still draws every original mesh.
+        if (instanced && !program.isValid) {
+          compileMacros.disable(instances.macro);
+          program = shaderPass._getShaderProgram(engine, compileMacros);
+          instanced = false;
+        }
         if (!program.isValid) {
           continue;
+        }
+        let instanceCount = 0;
+        if (instanced) {
+          instanceCount = instances.pack(batchedSubElements, i, context);
+          renderElementShaderData = instances.shaderData;
         }
 
         const switchProgram = program.bind();
@@ -192,7 +222,16 @@ export class RenderQueue {
           material.shaderData,
           customStates
         );
-        rhi.drawPrimitive(primitive, subElement.subPrimitive, program);
+        if (instanceCount) {
+          primitive.instanceCount = instanceCount;
+          try {
+            rhi.drawPrimitive(primitive, subElement.subPrimitive, program);
+          } finally {
+            primitive.instanceCount = 0;
+          }
+        } else {
+          rhi.drawPrimitive(primitive, subElement.subPrimitive, program);
+        }
       }
     }
 
