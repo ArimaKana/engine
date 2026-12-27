@@ -97,8 +97,7 @@ export class MeshInstanceBatcher {
       const world = elements[i].component.entity.transform.worldMatrix;
       const offset = count * stride;
       data.set(world.elements, offset);
-      Matrix.invert(world, tmp);
-      data.set(tmp.transpose().elements, offset + 16);
+      data.set(elements[i].component._getNormalMatrix(world).elements, offset + 16);
       if (!shadow) {
         Matrix.multiply(context.viewMatrix, world, tmp);
         data.set(tmp.elements, offset + 32);

@@ -9,6 +9,26 @@ import { ShaderUniform } from "./ShaderUniform";
 import { ShaderUniformBlock } from "./ShaderUniformBlock";
 import { ShaderDataGroup } from "./enums/ShaderDataGroup";
 
+/** @internal Matrices referenced by a linked mesh program. */
+export enum TransformUniform {
+  Local = 1,
+  Model = 2,
+  View = 4,
+  ViewInverse = 8,
+  Normal = 16,
+  Projection = 32,
+  All = 63
+}
+
+const transformUniforms = new Map<string, TransformUniform>([
+  ["renderer_LocalMat", TransformUniform.Local],
+  ["renderer_ModelMat", TransformUniform.Model],
+  ["renderer_MVMat", TransformUniform.View],
+  ["renderer_MVInvMat", TransformUniform.ViewInverse],
+  ["renderer_NormalMat", TransformUniform.Normal],
+  ["renderer_MVPMat", TransformUniform.Projection]
+]);
+
 /**
  * Shader program, corresponding to the GPU shader program.
  * @internal
@@ -33,6 +53,8 @@ export class ShaderProgram {
   }
 
   id: number;
+  /** @internal */
+  _transformUniforms = 0;
 
   readonly sceneUniformBlock: ShaderUniformBlock = new ShaderUniformBlock();
   readonly cameraUniformBlock: ShaderUniformBlock = new ShaderUniformBlock();
@@ -399,6 +421,7 @@ export class ShaderProgram {
           }
           break;
         case gl.FLOAT_MAT4:
+          this._transformUniforms |= transformUniforms.get(name) || 0;
           shaderUniform.applyFunc = isArray ? shaderUniform.uploadMat4v : shaderUniform.uploadMat4;
           break;
         case gl.SAMPLER_2D:

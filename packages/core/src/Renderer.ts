@@ -15,6 +15,7 @@ import { ShaderMacro, ShaderProperty } from "./shader";
 import { ShaderData } from "./shader/ShaderData";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderDataGroup } from "./shader/enums/ShaderDataGroup";
+import { TransformUniform } from "./shader/ShaderProgram";
 
 /**
  * Basis for all renderers.
@@ -79,6 +80,8 @@ export class Renderer extends Component implements IComponentCustomClone {
   private _mvInvMatrix: Matrix = new Matrix();
   @ignoreClone
   private _normalMatrix: Matrix = new Matrix();
+  @ignoreClone
+  private _normalMatrixDirty = true;
   @ignoreClone
   private _materialsInstanced: boolean[] = [];
   @assignmentClone
@@ -424,34 +427,54 @@ export class Renderer extends Component implements IComponentCustomClone {
     this._rendererLayer.set(layer & 65535, (layer >>> 16) & 65535, 0, 0);
   }
 
-  protected _updateWorldViewRelatedShaderData(context: RenderContext, worldMatrix: Matrix, batched: boolean): void {
-    const { shaderData, _mvInvMatrix: mvInvMatrix } = this;
-    if (batched) {
-      // @ts-ignore
-      const identityMatrix = Matrix._identity;
-
-      Matrix.invert(context.viewMatrix, mvInvMatrix);
-
-      shaderData.setMatrix(Renderer._localMatrixProperty, identityMatrix);
-      shaderData.setMatrix(Renderer._worldMatrixProperty, identityMatrix);
-      shaderData.setMatrix(Renderer._mvMatrixProperty, context.viewMatrix);
-      shaderData.setMatrix(Renderer._mvInvMatrixProperty, mvInvMatrix);
-      shaderData.setMatrix(Renderer._normalMatrixProperty, identityMatrix);
-    } else {
-      const mvMatrix = this._mvMatrix;
-      const normalMatrix = this._normalMatrix;
-
-      Matrix.multiply(context.viewMatrix, worldMatrix, mvMatrix);
-      Matrix.invert(mvMatrix, mvInvMatrix);
-      Matrix.invert(worldMatrix, normalMatrix);
-      normalMatrix.transpose();
-
-      shaderData.setMatrix(Renderer._localMatrixProperty, this._transformEntity.transform.localMatrix);
-      shaderData.setMatrix(Renderer._worldMatrixProperty, worldMatrix);
-      shaderData.setMatrix(Renderer._mvMatrixProperty, mvMatrix);
-      shaderData.setMatrix(Renderer._mvInvMatrixProperty, mvInvMatrix);
-      shaderData.setMatrix(Renderer._normalMatrixProperty, normalMatrix);
+  /** @internal The inverse transpose depends on the entity, not the camera or shadow cascade. */
+  _getNormalMatrix(world: Matrix): Matrix {
+    if (this._normalMatrixDirty) {
+      const normal = this._normalMatrix;
+      normal.identity();
+      Matrix.invert(world, normal);
+      normal.transpose();
+      this._normalMatrixDirty = false;
     }
+    return this._normalMatrix;
+  }
+
+  /** @internal Only used for ordinary unbatched mesh programs after shader reflection. */
+  _updateMeshMatrices(context: RenderContext, uniforms: number): void {
+    const transform = this._transformEntity.transform;
+    const world = transform.worldMatrix;
+    const data = this._shaderData;
+    if (uniforms & TransformUniform.Local) data.setMatrix(Renderer._localMatrixProperty, transform.localMatrix);
+    if (uniforms & TransformUniform.Model) data.setMatrix(Renderer._worldMatrixProperty, world);
+    if (uniforms & TransformUniform.Normal)
+      data.setMatrix(Renderer._normalMatrixProperty, this._getNormalMatrix(world));
+    if (uniforms & (TransformUniform.View | TransformUniform.ViewInverse)) {
+      Matrix.multiply(context.viewMatrix, world, this._mvMatrix);
+      if (uniforms & TransformUniform.View) data.setMatrix(Renderer._mvMatrixProperty, this._mvMatrix);
+      if (uniforms & TransformUniform.ViewInverse) {
+        Matrix.invert(this._mvMatrix, this._mvInvMatrix);
+        data.setMatrix(Renderer._mvInvMatrixProperty, this._mvInvMatrix);
+      }
+    }
+    if (uniforms & TransformUniform.Projection) this._updateProjectionRelatedShaderData(context, world, false);
+  }
+
+  protected _updateWorldViewRelatedShaderData(context: RenderContext, worldMatrix: Matrix, batched: boolean): void {
+    if (!batched) {
+      this._updateMeshMatrices(context, TransformUniform.All);
+      return;
+    }
+    const { shaderData, _mvInvMatrix: mvInvMatrix } = this;
+    // @ts-ignore
+    const identityMatrix = Matrix._identity;
+
+    Matrix.invert(context.viewMatrix, mvInvMatrix);
+
+    shaderData.setMatrix(Renderer._localMatrixProperty, identityMatrix);
+    shaderData.setMatrix(Renderer._worldMatrixProperty, identityMatrix);
+    shaderData.setMatrix(Renderer._mvMatrixProperty, context.viewMatrix);
+    shaderData.setMatrix(Renderer._mvInvMatrixProperty, mvInvMatrix);
+    shaderData.setMatrix(Renderer._normalMatrixProperty, identityMatrix);
 
     this._updateProjectionRelatedShaderData(context, worldMatrix, batched);
   }
@@ -472,6 +495,7 @@ export class Renderer extends Component implements IComponentCustomClone {
   protected _setTransformEntity(entity: Entity): void {
     const preEntity = this._transformEntity;
     if (entity !== preEntity) {
+      this._normalMatrixDirty = true;
       preEntity?._updateFlagManager.removeListener(this._onTransformChanged);
       entity?._updateFlagManager.addListener(this._onTransformChanged);
       this._transformEntity = entity;
@@ -513,6 +537,7 @@ export class Renderer extends Component implements IComponentCustomClone {
 
   @ignoreClone
   protected _onTransformChanged(type: TransformModifyFlags): void {
+    this._normalMatrixDirty = true;
     this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
   }
 }

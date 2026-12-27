@@ -5,6 +5,7 @@ import { RenderQueueType, Shader } from "../shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
 import { MeshInstanceBatcher } from "./MeshInstanceBatcher";
+import { MeshRenderer } from "../mesh/MeshRenderer";
 import { PipelineStage } from "./enums/PipelineStage";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
@@ -78,8 +79,12 @@ export class RenderQueue {
       const subElement = batchedSubElements[i];
       const { component: renderer, batched, material } = subElement;
 
-      // @todo: Can optimize update view projection matrix updated
-      if (
+      // Built-in meshes can defer matrix work until we know the active uniforms.
+      // Other renderers may override the transform hook or use batched coordinates.
+      const deferMatrices = !batched && Object.getPrototypeOf(renderer) === MeshRenderer.prototype;
+      if (deferMatrices) {
+        renderer._batchedTransformShaderData = false;
+      } else if (
         this.rendererUpdateFlag & ContextRendererUpdateFlag.WorldViewMatrix ||
         renderer._batchedTransformShaderData != batched
       ) {
@@ -159,6 +164,8 @@ export class RenderQueue {
         if (instanced) {
           instanceCount = instances.pack(batchedSubElements, i, context);
           renderElementShaderData = instances.shaderData;
+        } else if (deferMatrices) {
+          renderer._updateMeshMatrices(context, program._transformUniforms);
         }
 
         const switchProgram = program.bind();
